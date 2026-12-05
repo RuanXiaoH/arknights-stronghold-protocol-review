@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>卫戍协议 · 赛后复盘统计</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="./vendor/echarts.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ========== 侧边栏：历史对局 ========== -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">卫</div>
+        <div>
+          <div class="brand-title">卫戍协议复盘</div>
+          <div class="brand-sub">STRONGHOLD PROTOCOL</div>
+        </div>
+      </div>
+
+      <div class="filters">
+        <div class="segmented" id="modeFilter" role="tablist" aria-label="模式筛选">
+          <button type="button" data-mode="" class="active">全部</button>
+          <button type="button" data-mode="coop">联机</button>
+          <button type="button" data-mode="solo">单人</button>
+        </div>
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="strategyFilter" type="text" placeholder="搜索策略" />
+        </div>
+      </div>
+
+      <div class="list-header">
+        <span>历史对局</span>
+        <span id="matchCountBadge" class="count">0</span>
+      </div>
+      <div id="matchList" class="match-list"></div>
+    </aside>
+
+    <!-- ========== 主面板 ========== -->
+    <main class="main-panel">
+      <div id="emptyState" class="empty-state hidden">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>
+        </div>
+        <h2>暂无对局记录</h2>
+        <p>完成一局卫戍协议后，赛后总结会自动出现在这里。</p>
+      </div>
+
+      <div id="detailView" class="detail-view hidden">
+        <!-- 1. 总览 Hero -->
+        <header id="hero" class="hero">
+          <div class="hero-top">
+            <div class="hero-result">
+              <div id="resultText" class="result-text">--</div>
+              <div id="resultRound" class="result-round">--</div>
+            </div>
+            <div class="hero-info">
+              <h1 id="strategyTitle">--</h1>
+              <div id="heroMeta" class="hero-meta"></div>
+            </div>
+            <div class="hero-tags">
+              <span id="demoBadge" class="tag tag-warn hidden">演示数据</span>
+              <span id="sklandBadge" class="tag"></span>
+            </div>
+          </div>
+          <div id="heroStats" class="hero-stats"></div>
+        </header>
+
+        <!-- 2. 阵容配置 + 本局要点 -->
+        <section class="grid-2 grid-2-wide-right">
+          <div class="card config-card">
+            <div class="card-head"><h2>对局配置</h2></div>
+            <dl class="config-list">
+              <div class="config-row">
+                <dt>开局盟约</dt>
+                <dd id="openingCovenants" class="chips"></dd>
+              </div>
+              <div class="config-row">
+                <dt>Ban 位</dt>
+                <dd id="bannedOperators" class="chips"></dd>
+              </div>
+              <div class="config-row">
+                <dt>终局盟约</dt>
+                <dd id="finalCovenants" class="chips"></dd>
+              </div>
+            </dl>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>本局要点</h2></div>
+            <ul id="insightList" class="insight-list"></ul>
+          </div>
+        </section>
+
+        <!-- 3. 经济 -->
+        <section class="section">
+          <div class="section-title">
+            <h2>经济</h2>
+            <span>每回合资金从哪来、花到了哪里</span>
+          </div>
+          <div class="grid-2 grid-2-wide-left">
+            <div class="card">
+              <div class="card-head">
+                <h3 id="economyChartTitle">每回合收入</h3>
+                <div class="segmented small" id="economyToggle">
+                  <button type="button" data-view="income" class="active">收入</button>
+                  <button type="button" data-view="spend">支出</button>
+                </div>
+              </div>
+              <div id="chartEconomy" class="chart-box"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h3>整局资金去向</h3>
+                <span id="balanceCheckBadge" class="check"></span>
+              </div>
+              <div id="spendBreakdown" class="breakdown"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 防守 & 成长 -->
+        <section class="section">
+          <div class="section-title">
+            <h2>防守与成长</h2>
+            <span>点击图表中任意回合，可在下方回看阵型</span>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>每回合防守</h3>
+                <div class="legend-inline">
+                  <span id="defenseLegendCover"><i style="background:var(--cover)"></i>联防兜怪</span>
+                  <span><i style="background:var(--leak)"></i>自己漏怪</span>
+                </div>
+              </div>
+              <div id="chartDefense" class="chart-box"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h3>成长曲线</h3>
+                <div class="legend-inline">
+                  <span><i id="stackLegendDot" style="background:var(--accent)"></i><em id="stackLegendText">核心盟约层数</em></span>
+                  <span><i style="background:var(--tier)"></i>商店等级</span>
+                </div>
+              </div>
+              <div id="chartGrowth" class="chart-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 回合复盘 -->
+        <section class="section">
+          <div class="section-title">
+            <h2>回合复盘</h2>
+            <span>选择回合查看开战前阵型与当回合收支（键盘 ← → 切换）</span>
+          </div>
+          <div class="card round-card">
+            <div class="round-strip-wrap">
+              <button id="prevRoundBtn" class="icon-btn" type="button" aria-label="上一回合">
+                <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <div id="roundStrip" class="round-strip"></div>
+              <button id="nextRoundBtn" class="icon-btn" type="button" aria-label="下一回合">
+                <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            </div>
+            <div class="round-legend">
+              <span><i style="background:var(--tier)"></i>升本</span>
+              <span><i style="background:var(--leak)"></i>有漏怪</span>
+              <span id="roundLegendCover"><i style="background:var(--cover)"></i>有兜怪</span>
+            </div>
+            <div class="round-body">
+              <div class="snapshot-frame">
+                <img id="snapshotImg" alt="回合开战前阵型快照" class="hidden" />
+                <div id="snapshotPlaceholder" class="snapshot-placeholder">选择回合以加载阵型快照</div>
+              </div>
+              <div id="roundDetail" class="round-detail"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 明细表（默认折叠） -->
+        <details class="card table-card">
+          <summary>
+            <span>全部回合明细数据</span>
+            <span class="summary-hint"></span>
+          </summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>回合</th>
+                  <th>商店</th>
+                  <th>基础收入</th>
+                  <th>额外收入</th>
+                  <th>升本</th>
+                  <th>D牌</th>
+                  <th>干员</th>
+                  <th>装备</th>
+                  <th>浪费</th>
+                  <th>漏怪</th>
+                  <th>兜怪</th>
+                  <th id="thPrimaryStack">叠层</th>
+                </tr>
+              </thead>
+              <tbody id="roundTableBody"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </main>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stronghold-stats"
+version = "0.1.0"
+description = "Arknights Stronghold Protocol (卫戍协议) post-match statistics and review tool"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "maafw>=5.0.0",
+    "numpy>=1.26.0",
+    "opencv-python-headless>=4.9.0",
+    "pillow>=10.0.0",
+    "pywebview>=5.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
