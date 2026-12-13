@@ -831,17 +831,24 @@
     if (match.network && summary) {
       const [leaks, assists] = defenseTotals(match.network);
       const metric = (label, value, color) => ({label, value: value ?? "—", color, dim: value == null});
-      const damage = damageRows(match).reduce((acc, r) => acc + r.damage, 0);
+      // Boss damage per boss round (R14 / R15); a round that was not fought shows "—".
+      const fights = (match.network && match.network.damage) || {};
+      const bossDamage = (n) => {
+        const total = fights[n] && Number(fights[n].total);
+        return total > 0 ? shortNumber(total) : null;
+      };
       const spent = match.skland_total_gold_spent ?? summary.spent;
       stats = [
         metric("漏怪", leaks, COLORS.leak),
         ...(match.mode === "coop" ? [metric("兜怪", assists, COLORS.cover)] : []),
         metric("整局消费 · G", spent, COLORS.gold),
         metric("最终商店等级", match.network.rows.at(-1)?.shop?.tier, COLORS.tier),
-        metric("Boss 总伤害", damage > 0 ? shortNumber(damage) : null, COLORS.accent),
+        metric("R14 Boss 伤害", bossDamage(14), COLORS.accent),
+        metric("R15 Boss 伤害", bossDamage(15), COLORS.accent),
       ];
     }
     el("heroStats").classList.toggle("solo-stats", stats.length === 4);
+    el("heroStats").style.gridTemplateColumns = stats.length > 5 ? `repeat(${stats.length}, minmax(0, 1fr))` : "";
     el("heroStats").innerHTML = stats
       .map(
         (st) => `

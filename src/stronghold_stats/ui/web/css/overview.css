@@ -1014,3 +1014,22 @@
   padding: 4px 14px; cursor: pointer; transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .fold-btn:hover { color: var(--text); border-color: var(--line-strong); }
 .legend-inline .tag-loss { color: var(--loss); border-color: color-mix(in srgb, var(--loss) 45%, transparent); margin-right: 4px; }
+
+/* 生涯信息压成一行 */
+.career-banner { padding: 10px 20px; }
+.career-avatar { width: 36px; height: 36px; }
+.career-avatar-fb { font-size: 16px; }
+.career-identity { flex-direction: row; align-items: center; gap: 18px; }
+.career-name { font-size: 17px; }
+.career-title-row { flex-wrap: nowrap; align-items: center; }
+.career-meta-row { flex-wrap: nowrap; }
+.career-wr { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.career-wr-val { font-family: var(--num-font); font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 700; }
+.career-wr-cap { color: var(--muted); margin-right: 6px; }
+.career-wr-total b { font-family: var(--num-font); color: var(--text); font-size: 14px; }
+.career-wr .w { color: var(--win); font-weight: 600; }
+.career-wr .l { color: var(--loss); font-weight: 600; }
+
+/* 数字栏六项 */
+.ov-kpi-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.op-card-head { justify-content: flex-end; }

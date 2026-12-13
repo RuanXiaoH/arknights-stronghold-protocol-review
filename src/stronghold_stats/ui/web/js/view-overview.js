@@ -24,29 +24,17 @@
     replayStagger,
   } = window.SH.core;
 
-  // 森空岛官方六维雷达轴配置（标签文字与顺序可对照森空岛 App 六维图调整）
-  const PROFILE_AXES = [
-    { key: "BOND", label: "盟约" },
-    { key: "CHAR", label: "干员" },
-    { key: "COIN", label: "经济" },
-    { key: "DAMAGE", label: "伤害" },
-    { key: "EQUIP", label: "装备" },
-    { key: "KILL", label: "击杀" },
-  ];
-
   let lastData = null;
   const charts = {
     trend: null,
-    profile: null,
-    elimination: null,
-    tierTiming: null,
   };
   let bound = false;
   let stratSort = { key: "total", dir: "desc" };
   // Long rankings show the top 10 and bottom 5; the middle is folded until expanded.
   const FOLD_TOP = 10;
   const FOLD_BOTTOM = 5;
-  const expanded = { op: false, strat: false };
+  const expanded = { op: false, strat: false, pick: false };
+  let opTab = "win";
 
   function foldList(list, key) {
     if (expanded[key] || list.length <= FOLD_TOP + FOLD_BOTTOM) {
@@ -105,9 +93,6 @@
     const winRate = Number(t.win_rate || 0);
     const totalMatches = Number(t.total_matches || 0);
     const ringColor = rateColor(winRate, totalMatches);
-    const r = 32;
-    const circ = 2 * Math.PI * r;
-    const dashOffset = circ * (1 - Math.max(0, Math.min(1, winRate)));
     const rateTitle = totalMatches < 3 ? ' title="样本不足"' : "";
 
     const hasBossKillsField = typeof t.boss_kill_matches === "number";
@@ -175,25 +160,12 @@
           <div class="career-left">${leftIdentityHtml}</div>
           <div class="career-right">
             ${extraActionHtml}
-            <div class="career-ring-wrap"${rateTitle}>
-              <div class="career-ring">
-                <svg viewBox="0 0 78 78" aria-hidden="true">
-                  <circle cx="39" cy="39" r="${r}" stroke="${COLORS.surface3}" stroke-width="5" />
-                  <circle cx="39" cy="39" r="${r}" stroke="${ringColor}" stroke-width="5"
-                    stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}" />
-                </svg>
-                <div class="career-ring-center">
-                  <span class="career-ring-val" style="color:${ringColor}">${formatPercent(winRate, 1)}</span>
-                  <span class="career-ring-cap">胜率</span>
-                </div>
-              </div>
-              <div class="career-wl">
-                <div class="career-wl-total">${totalMatches}<small>局</small></div>
-                <div class="career-wl-split">
-                  <span class="w num">${t.wins ?? 0} 胜</span>
-                  <span class="l num">${t.losses ?? 0} 负</span>
-                </div>
-              </div>
+            <div class="career-wr"${rateTitle}>
+              <span class="career-wr-val" style="color:${ringColor}">${formatPercent(winRate, 1)}</span>
+              <span class="career-wr-cap">胜率</span>
+              <span class="career-wr-total"><b>${totalMatches}</b> 局</span>
+              <span class="w num">${t.wins ?? 0} 胜</span>
+              <span class="l num">${t.losses ?? 0} 负</span>
             </div>
           </div>
         </div>
@@ -204,44 +176,39 @@
   /* ============================================================
    * B. KPI Strip (v2.1 B1: 5 items, SECRET BOSS removed)
    * ============================================================ */
+  function shortDamage(v) {
+    const n = Number(v) || 0;
+    if (n >= 1e8) return `${(n / 1e8).toFixed(2)}<small>亿</small>`;
+    if (n >= 1e4) return `${(n / 1e4).toFixed(n >= 1e6 ? 0 : 1)}<small>万</small>`;
+    return Math.round(n).toLocaleString();
+  }
+
+  // Spending comes from every synced match; the rest only from captured matches (sample size on hover).
   function renderKpiStrip(data) {
     const t = data.totals || {};
-    const ms = t.max_primary_stack || { covenant: "", stack: 0, match_id: "" };
-    const maxIcon = ms.covenant ? gameIcon("bond", ms.covenant, 24, { tooltip: true }) : "";
-    const maxClickAttr = ms.match_id
-      ? ` data-go-match="${escapeHtml(ms.match_id)}" title="点击查看该局详情"`
-      : "";
-
+    const cap = data.capture || {};
+    const dmg = cap.avg_boss_damage || {};
+    const dmgN = cap.boss_samples || {};
+    const item = (label, value, samples) => `
+      <div class="ov-kpi-item"${samples != null ? ` title="抓包 ${samples} 局"` : ""}>
+        <div class="ov-kpi-label">${label}</div>
+        <div class="ov-kpi-val">${value ?? "—"}</div>
+      </div>`;
+    const num = (v) => (v == null ? null : Number(v).toFixed(1).replace(/\.0$/, ""));
     return `
       <section class="card ov-kpi-card" aria-label="关键指标">
         <div class="ov-kpi-strip">
-          <div class="ov-kpi-item">
-            <div class="ov-kpi-label">场均回合</div>
-            <div class="ov-kpi-val">${t.avg_final_round ? Number(t.avg_final_round).toFixed(1) : "—"}</div>
-          </div>
-          <div class="ov-kpi-item">
-            <div class="ov-kpi-label">场均时长</div>
-            <div class="ov-kpi-val">${formatDuration(t.avg_duration_sec)}</div>
-          </div>
-          <div class="ov-kpi-item">
-            <div class="ov-kpi-label">场均消费</div>
-            <div class="ov-kpi-val">${t.avg_gold_spent ? `${Math.round(t.avg_gold_spent)}<small>G</small>` : "—"}</div>
-          </div>
-          <div class="ov-kpi-item">
-            <div class="ov-kpi-label">场均击杀</div>
-            <div class="ov-kpi-val">${t.avg_kill_count ? Math.round(t.avg_kill_count) : "—"}</div>
-          </div>
-          <div class="ov-kpi-item${ms.match_id ? " clickable" : ""}"${maxClickAttr}>
-            <div class="ov-kpi-label">${ms.covenant ? `最高叠层 · ${escapeHtml(ms.covenant)}` : "最高叠层"}</div>
-            <div class="ov-kpi-val">
-              ${maxIcon}
-              <span>${ms.stack > 0 ? `${ms.stack}<small>层</small>` : "—"}</span>
-            </div>
-          </div>
+          ${item("场均消费", t.avg_gold_spent ? `${Math.round(t.avg_gold_spent)}<small>G</small>` : null)}
+          ${item("场均漏怪", num(cap.avg_leaked), cap.leaked_samples)}
+          ${item("场均兜怪", num(cap.avg_covered), cap.covered_samples)}
+          ${item("R14 Boss 场均伤害", dmg["14"] != null ? shortDamage(dmg["14"]) : null, dmgN["14"] ?? 0)}
+          ${item("R15 Boss 场均伤害", dmg["15"] != null ? shortDamage(dmg["15"]) : null, dmgN["15"] ?? 0)}
+          ${item("场均付费刷新", num(cap.avg_paid_refresh), cap.refresh_samples)}
         </div>
       </section>
     `;
   }
+
 
   /* ============================================================
    * C. Recent Trend (2/3) + D. Official 6-Axis Profile (1/3)
@@ -398,178 +365,14 @@
     `;
   }
 
-  function renderRecentAndProfile(data) {
-    const career = data.career || null;
-
-    // D. Official 6-axis profile radar + Top 5 titles
-    const cntMap = career && career.title_type_cnt && typeof career.title_type_cnt === "object"
-      ? career.title_type_cnt
-      : null;
-    const hasProfile = Boolean(
-      cntMap && PROFILE_AXES.some((a) => Number(cntMap[a.key] || 0) > 0)
-    );
-
-    let profileBody = "";
-    if (!career || !hasProfile) {
-      profileBody = emptyBlockHtml(
-        "NO PROFILE DATA",
-        "同步森空岛后显示",
-        "连接并同步森空岛生涯数据以生成官方六维能力与称号统计"
-      );
-    } else {
-      const mergedTitles = [
-        ...(Array.isArray(career.normal_titles) ? career.normal_titles.map((x) => ({ ...x, special: false })) : []),
-        ...(Array.isArray(career.special_titles) ? career.special_titles.map((x) => ({ ...x, special: true })) : []),
-      ]
-        .filter((x) => x && x.name && Number(x.count || 0) > 0)
-        .sort((a, b) => Number(b.count || 0) - Number(a.count || 0))
-        .slice(0, 5);
-
-      const titlesHtml =
-        mergedTitles.length > 0
-          ? `
-            <div class="profile-titles-block">
-              <div class="profile-titles-head">
-                <span>最常获得的称号</span>
-              </div>
-              <div class="profile-titles-chips">
-                ${mergedTitles
-                  .map(
-                    (it) =>
-                      `<span class="title-chip${it.special ? " special" : ""}" title="${it.special ? "特殊称号" : "常规称号"}">${escapeHtml(it.name)}<b>×${Number(it.count)}</b></span>`
-                  )
-                  .join("")}
-              </div>
-            </div>
-          `
-          : "";
-
-      profileBody = `
-        <div class="profile-chart-wrap viewfinder">
-          <div id="chartOverviewProfile" class="ov-profile-chart"></div>
-        </div>
-        ${titlesHtml}
-      `;
-    }
-
-    return `
-      <section class="ov-grid-2-1">
-        <div class="card trend-card" id="ovTrendCard">
-          ${renderTrendCardInner(data)}
-        </div>
-        <div class="card profile-card">
-          <div class="card-head">
-            <div class="card-title-group">
-              <h2>六维评价</h2>
-            </div>
-          </div>
-          ${profileBody}
-        </div>
-      </section>
-    `;
-  }
-
   /* ============================================================
    * E. Elimination Round Distribution (1/2) + F. Tier Timing (1/2)
    * ============================================================ */
-  function analyzeEliminationPeak(dist) {
-    const lossesOnly = dist.filter((d) => Number(d.losses || 0) > 0);
-    if (lossesOnly.length === 0) {
-      return { hasLoss: false, start: null, end: null, sum: 0, peakRounds: [] };
-    }
-    const maxLoss = Math.max(...lossesOnly.map((d) => Number(d.losses || 0)));
-    const peakIdx = dist.findIndex((d) => Number(d.losses || 0) === maxLoss);
-    const threshold = Math.max(1, Math.ceil(maxLoss * 0.6));
-    let left = peakIdx;
-    let right = peakIdx;
-    while (left > 0 && Number(dist[left - 1].losses || 0) >= threshold) left--;
-    while (right < dist.length - 1 && Number(dist[right + 1].losses || 0) >= threshold) right++;
-
-    const slice = dist.slice(left, right + 1);
-    const sum = slice.reduce((acc, d) => acc + Number(d.losses || 0), 0);
-    return {
-      hasLoss: true,
-      leftIdx: left,
-      rightIdx: right,
-      start: dist[left].round,
-      end: dist[right].round,
-      sum,
-      peakRounds: slice.map((d) => d.round),
-    };
-  }
-
-  function renderEliminationAndTierTiming(data) {
-    const dist = Array.isArray(data.round_distribution) ? data.round_distribution : [];
-    const hasDist = dist.some((d) => Number(d.wins || 0) + Number(d.losses || 0) > 0);
-    let elimBody = "";
-    let elimTag = "";
-    if (!hasDist) {
-      elimBody = emptyBlockHtml(
-        "NO DISTRIBUTION DATA",
-        "暂无止步回合分布",
-        "筛选范围内暂无已结束的对局统计"
-      );
-    } else {
-      // The most common loss round goes into a short tag in the card head.
-      const peak = analyzeEliminationPeak(dist);
-      if (peak.hasLoss) {
-        const where = peak.start === peak.end ? `R${peak.start}` : `R${peak.start}–${peak.end}`;
-        elimTag = `<span class="tag tag-loss">常止步 ${where} · ${peak.sum} 局</span>`;
-      }
-      elimBody = `<div id="chartOverviewElimination" class="ov-elim-chart"></div>`;
-    }
-
-    const tt = data.tier_timing && typeof data.tier_timing === "object" ? data.tier_timing : null;
-    const winSample = Number((tt && tt.sample && tt.sample.wins) || 0);
-    const lossSample = Number((tt && tt.sample && tt.sample.losses) || 0);
-    const totalSample = winSample + lossSample;
-    let tierBody = "";
-    if (!tt || totalSample === 0 || !Array.isArray(tt.curve) || tt.curve.length === 0) {
-      tierBody = emptyBlockHtml(
-        "NO TIER TIMING DATA",
-        "暂无本地升本节奏数据",
-        "本地采集逐回合商店等级后展示胜局与败局的升本曲线对比"
-      );
-    } else {
-      tierBody = `<div class="tier-timing-body"><div id="chartOverviewTierTiming" class="ov-tier-chart"></div></div>`;
-    }
-
-    return `
-      <section class="ov-grid-1-1">
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title-group">
-              <h2>止步回合分布</h2>
-            </div>
-            <div class="legend-inline">
-              ${elimTag}
-              <span><i style="background:var(--loss)"></i>败局</span>
-              <span><i style="background:var(--win)"></i>胜局</span>
-            </div>
-          </div>
-          ${elimBody}
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title-group">
-              <h2>升本节奏对比</h2>
-            </div>
-            <div class="legend-inline">
-              <span><i style="background:var(--loss)"></i>败局</span>
-              <span><i style="background:var(--win)"></i>胜局</span>
-            </div>
-          </div>
-          ${tierBody}
-        </div>
-      </section>
-    `;
-  }
-
   /* ============================================================
    * G. Strategy Sortable Table (same as v2)
    * ============================================================ */
   function renderStrategySection(data) {
-    const raw = Array.isArray(data.by_strategy) ? data.by_strategy.filter((r) => r && r.strategy) : [];
+    const raw = Array.isArray(data.by_strategy) ? data.by_strategy.filter((r) => r && r.strategy && r.strategy !== "未知") : [];
     const currentStrat = window.SH.store.state.filters.strategy || "";
 
     if (raw.length === 0) {
@@ -827,7 +630,7 @@
     };
     const fold = foldList(list, "op");
     const opFold = foldButton("op", fold.middle.length, list.length);
-    const bodyHtml =
+    const winBody =
       list.length > 0
         ? `<div class="op-wr-list">${fold.head.map(opRow).join("")}</div>` +
           (opFold ? `<div class="fold-bar">${opFold}</div>` : "") +
@@ -840,15 +643,53 @@
               : "同步终局阵容后统计干员胜率"
           );
 
+    // Pick rate: share of matches (with a known final squad) that fielded the operator.
+    const picks = Array.isArray(data.operator_pick_rates) ? data.operator_pick_rates : [];
+    const squadMatches = Number(data.squad_matches || 0);
+    const pickRow = (op) => {
+      const rate = Number(op.pick_rate || 0);
+      const wr = Number(op.win_rate || 0);
+      const tipHtml =
+        `<div class="tip-head"><b>${escapeHtml(op.name)}</b></div>` +
+        `<div class="tip-body">抓取 ${op.matches}/${squadMatches} 局 · 胜率 <b style="color:${rateColor(wr, op.matches)}">${formatPercent(wr, 0)}</b></div>`;
+      return `
+        <div class="op-wr-row" data-tip-html="${escapeHtml(tipHtml)}">
+          ${gameIcon("char", op.char_id || op.name, 34, { name: op.name, remote: op.avatar_url, tooltip: false })}
+          <span class="op-wr-name">${escapeHtml(op.name)}</span>
+          <div class="op-wr-track"><div class="op-wr-fill" style="width:${Math.round(rate * 100)}%;background:var(--accent)"></div></div>
+          <span class="op-wr-stat"><b style="color:var(--accent)">${formatPercent(rate, 0)}</b> · ${op.matches} 局</span>
+        </div>`;
+    };
+    const PICK_TOP = FOLD_TOP + FOLD_BOTTOM;
+    const pickShown = expanded.pick ? picks : picks.slice(0, PICK_TOP);
+    const pickMore = picks.length - pickShown.length;
+    const pickFold =
+      pickMore > 0
+        ? `<button type="button" class="fold-btn" data-fold="pick">展开其余 ${pickMore} 项</button>`
+        : expanded.pick && picks.length > PICK_TOP
+          ? '<button type="button" class="fold-btn" data-fold="pick">收起</button>'
+          : "";
+    const pickBody = picks.length
+      ? `<div class="op-wr-list">${pickShown.map(pickRow).join("")}</div>` +
+        (pickFold ? `<div class="fold-bar">${pickFold}</div>` : "")
+      : emptyBlockHtml("", "暂无终局阵容数据", "同步森空岛后统计干员抓取率");
+    const bodyHtml = opTab === "pick" ? pickBody : winBody;
+
     return `
       <section class="section">
         <div class="section-title">
           <div class="section-title-main">
-            <h2>干员胜率</h2>
+            <h2>干员表现</h2>
             <span class="section-rule" aria-hidden="true"></span>
           </div>
         </div>
         <div class="card">
+          <div class="card-head op-card-head">
+            <div class="segmented small">
+              <button type="button" data-op-tab="win" class="${opTab === "win" ? "active" : ""}">胜率</button>
+              <button type="button" data-op-tab="pick" class="${opTab === "pick" ? "active" : ""}">抓取率</button>
+            </div>
+          </div>
           ${bodyHtml}
         </div>
       </section>
@@ -1093,241 +934,6 @@
     });
   }
 
-  function renderProfileChart(data) {
-    const dom = el("chartOverviewProfile");
-    const cntMap = data.career && data.career.title_type_cnt;
-    if (!dom || !cntMap || typeof cntMap !== "object") return;
-
-    const values = PROFILE_AXES.map((a) => Number(cntMap[a.key] || 0));
-    const maxVal = Math.max(1, ...values);
-    const valByLabel = Object.fromEntries(PROFILE_AXES.map((a, idx) => [a.label, values[idx]]));
-
-    const chart = echarts.init(dom, "rhodes", { renderer: "canvas" });
-    charts.profile = chart;
-
-    chart.setOption({
-      tooltip: chartTooltip({
-        trigger: "item",
-        axisPointer: undefined,
-        formatter: () => {
-          const rows = PROFILE_AXES.map((a, idx) => ({
-            name: a.label,
-            value: `${values[idx]} 次`,
-            color: values[idx] === maxVal ? COLORS.accent : COLORS.text2,
-          }));
-          return chartTooltipHtml("森空岛六维称号分布", rows);
-        },
-      }),
-      radar: {
-        shape: "polygon",
-        splitNumber: 4,
-        startAngle: 90,
-        center: ["50%", "52%"],
-        radius: "58%",
-        axisNameGap: 9,
-        indicator: PROFILE_AXES.map((a) => ({ name: a.label, max: maxVal })),
-        axisLine: { lineStyle: { color: COLORS.line, width: 1 } },
-        splitLine: { lineStyle: { color: COLORS.line, width: 1 } },
-        splitArea: {
-          show: true,
-          areaStyle: { color: ["rgba(255,255,255,0.02)", "transparent"] },
-        },
-        axisName: {
-          formatter: (name) => `{lbl|${name}}\n{val|${valByLabel[name] ?? 0}}`,
-          rich: {
-            lbl: {
-              color: COLORS.text2,
-              fontSize: 11,
-              lineHeight: 15,
-              align: "center",
-            },
-            val: {
-              color: COLORS.accent,
-              fontFamily: FONTS.num,
-              fontSize: 12,
-              fontWeight: 700,
-              lineHeight: 15,
-              align: "center",
-            },
-          },
-        },
-      },
-      series: [
-        {
-          name: "六维评价",
-          type: "radar",
-          symbol: "rect",
-          symbolSize: 4,
-          itemStyle: { color: COLORS.accent, borderColor: COLORS.surface, borderWidth: 1 },
-          lineStyle: { color: COLORS.accent, width: 2 },
-          areaStyle: { color: COLORS.accentDim },
-          data: [{ name: "官方六维", value: values }],
-        },
-      ],
-    });
-  }
-
-  function renderEliminationChart(data) {
-    const dom = el("chartOverviewElimination");
-    const dist = Array.isArray(data.round_distribution) ? data.round_distribution : [];
-    if (!dom || dist.length === 0) return;
-
-    const chart = echarts.init(dom, "rhodes", { renderer: "canvas" });
-    charts.elimination = chart;
-
-    const labels = dist.map((d) => `R${d.round}`);
-    const peak = analyzeEliminationPeak(dist);
-
-    const series = [
-      {
-        name: "败局",
-        type: "bar",
-        stack: "dist",
-        barMaxWidth: 14,
-        itemStyle: { color: COLORS.loss, borderRadius: 0 },
-        data: dist.map((d) => Number(d.losses || 0)),
-      },
-      {
-        name: "胜局",
-        type: "bar",
-        stack: "dist",
-        barMaxWidth: 14,
-        itemStyle: { color: COLORS.win, borderRadius: 0 },
-        data: dist.map((d) => Number(d.wins || 0)),
-      },
-    ];
-
-    if (peak.hasLoss) {
-      series.push({
-        id: "elim-mode-band",
-        type: "line",
-        data: [],
-        silent: true,
-        tooltip: { show: false },
-        animation: false,
-        markArea: {
-          silent: true,
-          itemStyle: { color: hexOrCssWithAlpha(COLORS.loss, 0.12) },
-          data: [[{ xAxis: peak.leftIdx - 0.45 }, { xAxis: peak.rightIdx + 0.45 }]],
-        },
-      });
-    }
-
-    chart.setOption({
-      tooltip: chartTooltip({
-        formatter: (ps) => {
-          if (!ps || !ps.length) return "";
-          const d = dist[ps[0].dataIndex];
-          if (!d) return "";
-          const tot = Number(d.wins || 0) + Number(d.losses || 0);
-          return chartTooltipHtml(
-            `第 ${d.round} 回合结束`,
-            [
-              { name: "败局止步", value: `${d.losses || 0} 局`, color: COLORS.loss },
-              { name: "胜局通关", value: `${d.wins || 0} 局`, color: COLORS.win },
-            ],
-            `<span>合计</span><b>${tot} 局</b>`
-          );
-        },
-      }),
-      grid: { left: 8, right: 8, top: 14, bottom: 4, containLabel: true },
-      xAxis: {
-        type: "category",
-        data: labels,
-        axisLine: { lineStyle: { color: COLORS.lineStrong } },
-        axisTick: { show: false },
-        axisLabel: { color: COLORS.muted, fontFamily: FONTS.num, fontSize: 11 },
-      },
-      yAxis: {
-        type: "value",
-        min: 0,
-        minInterval: 1,
-        axisLabel: { color: COLORS.muted, fontFamily: FONTS.num },
-        splitLine: { lineStyle: { color: COLORS.line, type: "dashed" } },
-      },
-      series,
-    });
-  }
-
-  function renderTierTimingChart(data) {
-    const dom = el("chartOverviewTierTiming");
-    const tt = data.tier_timing;
-    if (!dom || !tt || !Array.isArray(tt.curve) || tt.curve.length === 0) return;
-
-    const chart = echarts.init(dom, "rhodes", { renderer: "canvas" });
-    charts.tierTiming = chart;
-
-    const curve = tt.curve;
-    const labels = curve.map((c) => `R${c.round}`);
-
-    chart.setOption({
-      tooltip: chartTooltip({
-        axisPointer: { type: "line", lineStyle: { color: hexOrCssWithAlpha(COLORS.accent, 0.5) } },
-        formatter: (ps) => {
-          if (!ps || !ps.length) return "";
-          const c = curve[ps[0].dataIndex];
-          if (!c) return "";
-          const rows = [];
-          if (c.win_avg_tier != null) {
-            rows.push({
-              name: `胜局均本 (${c.win_n}局)`,
-              value: `${Number(c.win_avg_tier).toFixed(2)} 本`,
-              color: COLORS.win,
-            });
-          }
-          if (c.loss_avg_tier != null) {
-            rows.push({
-              name: `败局均本 (${c.loss_n}局)`,
-              value: `${Number(c.loss_avg_tier).toFixed(2)} 本`,
-              color: COLORS.loss,
-            });
-          }
-          return chartTooltipHtml(`第 ${c.round} 回合平均商店等级`, rows);
-        },
-      }),
-      grid: { left: 8, right: 10, top: 14, bottom: 4, containLabel: true },
-      xAxis: {
-        type: "category",
-        data: labels,
-        axisLine: { lineStyle: { color: COLORS.lineStrong } },
-        axisTick: { show: false },
-        axisLabel: { color: COLORS.muted, fontFamily: FONTS.num, fontSize: 11 },
-      },
-      yAxis: {
-        type: "value",
-        min: 1,
-        max: 6,
-        interval: 1,
-        axisLabel: { color: COLORS.muted, fontFamily: FONTS.num, formatter: "{value}本" },
-        splitLine: { lineStyle: { color: COLORS.line, type: "dashed" } },
-      },
-      series: [
-        {
-          name: "胜局",
-          type: "line",
-          smooth: false,
-          connectNulls: true,
-          symbol: "emptyCircle",
-          symbolSize: 5,
-          lineStyle: { color: COLORS.win, width: 2 },
-          itemStyle: { color: COLORS.win },
-          data: curve.map((c) => (c.win_avg_tier != null ? Number(c.win_avg_tier) : null)),
-        },
-        {
-          name: "败局",
-          type: "line",
-          smooth: false,
-          connectNulls: true,
-          symbol: "emptyCircle",
-          symbolSize: 5,
-          lineStyle: { color: COLORS.loss, width: 2 },
-          itemStyle: { color: COLORS.loss },
-          data: curve.map((c) => (c.loss_avg_tier != null ? Number(c.loss_avg_tier) : null)),
-        },
-      ],
-    });
-  }
-
   /* ============================================================
    * Render orchestration & events
    * ============================================================ */
@@ -1368,16 +974,12 @@
     root.innerHTML = [
       renderCareerBanner(data),
       renderKpiStrip(data),
-      renderRecentAndProfile(data),
-      renderEliminationAndTierTiming(data),
+      `<section class="card trend-card" id="ovTrendCard">${renderTrendCardInner(data)}</section>`,
       '<div id="overviewLowerSlot" class="overview-lower-slot"></div>',
     ].join("");
 
     renderLowerOnly();
     renderTrendChart(data);
-    renderProfileChart(data);
-    renderEliminationChart(data);
-    renderTierTimingChart(data);
     replayStagger(root);
   }
 
@@ -1435,6 +1037,12 @@
         }
         if (e.target.closest("#connectSklandBtn")) {
           window.SH.store.syncSkland();
+          return;
+        }
+        const opTabBtn = e.target.closest("button[data-op-tab]");
+        if (opTabBtn && opTabBtn.dataset.opTab !== opTab) {
+          opTab = opTabBtn.dataset.opTab;
+          renderLowerOnly();
           return;
         }
         const foldBtn = e.target.closest("button[data-fold]");

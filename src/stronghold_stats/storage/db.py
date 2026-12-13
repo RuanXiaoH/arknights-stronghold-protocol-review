@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from stronghold_stats.models import MatchRecord, RoundRecord
+from stronghold_stats.storage.capture_overview import capture_overview
 
 MIN_OPERATOR_PICKS = 3
 
@@ -301,6 +302,26 @@ class MatchDatabase:
             """, (match.match_id, match.started_at, match.ended_at, match.mode, match.difficulty,
                   match.duration_sec, match.final_round, match.result, json.dumps(report),
                   json.dumps(match.damage_stats, ensure_ascii=False)))
+
+    def network_reports(self, match_ids: set[str]) -> dict[str, dict]:
+        """Captured reports for the given matches (matches without one are left out)."""
+        if not match_ids:
+            return {}
+        with self._connect() as conn:
+            names = {r["name"] for r in conn.execute("PRAGMA table_info(matches)")}
+            if "network_report" not in names:
+                return {}
+            rows = conn.execute(
+                "SELECT match_id, network_report FROM matches WHERE network_report IS NOT NULL"
+            ).fetchall()
+        out = {}
+        for row in rows:
+            if row["match_id"] in match_ids:
+                try:
+                    out[row["match_id"]] = json.loads(row["network_report"])
+                except (TypeError, ValueError):
+                    continue
+        return out
 
     def network_report(self, match_id: str):
         with self._connect() as conn:
@@ -981,8 +1002,10 @@ class MatchDatabase:
                         "picks": 0,
                         "wins": 0,
                         "upgraded_picks": 0,
+                        "match_ids": set(),
                     },
                 )
+                obk["match_ids"].add(m.match_id)
                 if not obk["avatar_url"] and unit.get("avatar_url"):
                     obk["avatar_url"] = str(unit["avatar_url"])
                 obk["picks"] += 1
@@ -1094,6 +1117,26 @@ class MatchDatabase:
                 key=lambda x: (-_rate(x["wins"], x["picks"]), -x["picks"], x["name"]),
             )
         ]
+
+        # Pick rate: share of matches with a known final squad that fielded the operator.
+        squad_matches = sum(1 for m in filtered if m.final_squad)
+        operator_pick_rates = [
+            {
+                "char_id": b["char_id"],
+                "name": b["name"],
+                "avatar_url": b["avatar_url"],
+                "matches": len(b["match_ids"]),
+                "pick_rate": _rate(len(b["match_ids"]), squad_matches),
+                "win_rate": _rate(b["wins"], b["picks"]),
+            }
+            for b in sorted(
+                op_buckets.values(),
+                key=lambda x: (-len(x["match_ids"]), -x["wins"], x["name"]),
+            )
+        ]
+
+        reports = self.network_reports({m.match_id for m in filtered})
+        capture = capture_overview((m.mode, reports[m.match_id]) for m in filtered if m.match_id in reports)
 
         max_dist_round = max(round_dist_buckets.keys(), default=0)
         round_distribution = [
@@ -1237,6 +1280,9 @@ class MatchDatabase:
             "by_boss": by_boss,
             "top_operators": top_operators,
             "operator_winrates": operator_winrates,
+            "operator_pick_rates": operator_pick_rates,
+            "squad_matches": squad_matches,
+            "capture": capture,
             "round_distribution": round_distribution,
             "tier_timing": tier_timing,
             "recent_trend": recent_trend,
