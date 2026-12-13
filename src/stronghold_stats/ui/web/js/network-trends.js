@@ -102,7 +102,7 @@
         key.innerHTML = shown.map(({name,value,itemStyle}) =>
           `<div data-name="${name}"><i style="background:${itemStyle.color}"></i>${name}<b>${value} G</b>
           <span>${(100*value/total).toFixed(1)}%</span></div>`).join("");
-        chart.setOption({animation:false,tooltip:chartTooltip({trigger:"item",confine:true,
+        chart.setOption({animationDuration:800,animationDurationUpdate:400,tooltip:chartTooltip({trigger:"item",confine:true,
           formatter:p=>p.name+"　"+p.value+" G"}),
           series:[{type:"pie",radius:["66%","88%"],label:{show:false},stillShowZeroSum:false,
             emphasis:{scale:true,scaleSize:6},
@@ -195,8 +195,9 @@
           };
         }
       }
+      // Same draw-in animation as the overview trend chart.
       chart.setOption({
-        animation:false,
+        animationDuration:1000, animationEasing:"cubicOut",
         grid:{left:36, right:dual ? 48 : 12, top:dual ? 34 : 14, bottom:28},
         tooltip:chartTooltip({confine:true, formatter:params => {
           if (!params.length) return "";
