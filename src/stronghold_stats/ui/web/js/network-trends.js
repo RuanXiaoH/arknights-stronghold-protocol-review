@@ -121,8 +121,8 @@
       drawIncome(indices);
       drawCosts(indices);
       const missing = indices.filter(i=>pending.includes(rows[i]) || !income[i]);
-      card.querySelector("small").textContent = "基础发放与远见为估算。悬赏按击杀记录推算，计入下一回合。未归类收入计入其他。"+
-        (missing.length ? "仅统计已知收支，"+missing.map(i=>"R"+rows[i].number).join("、")+" 待核对。" : "");
+      card.querySelector("small").textContent =
+        missing.length ? missing.map(i=>"R"+rows[i].number).join("、")+" 收支待核对" : "";
     };
     select.addEventListener("change",update);
     update();
@@ -150,8 +150,7 @@
     const count = kind => sum(rows.map(r => r.shop?.actions?.filter(a => a.kind === kind).length ?? 0));
     const refresh = spent == null ? null : count("refresh") + " / " + count("free");
     root.innerHTML = `<div class="section-title-main"><h2>逐回合走势</h2>
-      <span class="tag ok">抓包 · ${rows.length} 回合</span><span class="section-rule"></span>
-      <small>点击图表跳到对应回合的细节复盘</small></div><div class="trend-grid"></div>`;
+      <span class="tag ok">抓包 · ${rows.length} 回合</span><span class="section-rule"></span></div><div class="trend-grid"></div>`;
     const grid = root.lastElementChild;
     const series = (name, color, values, type="line", stack) => ({
       name, type, stack, data:values, color, symbol:"circle", symbolSize:6,

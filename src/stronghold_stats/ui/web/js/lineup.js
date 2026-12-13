@@ -163,7 +163,7 @@
     const picks = (row.shop?.actions || []).filter(a => a.kind === "pick").length;
     if (picks) parts.push(`<div class="lineup-line"><span class="rr-key">碰牌奖励</span><b>${picks} 次</b></div>`);
     if (row.shop?.expected_bounty) parts.push(`<div class="lineup-line"><span class="rr-key">悬赏奖励</span>` +
-      `<b>+${row.shop.expected_bounty} G</b><small>上回合击倒悬赏目标，按规则推算，已含在本回合开场资金</small></div>`);
+      `<b>+${row.shop.expected_bounty} G</b></div>`);
     return parts.join("");
   }
 
@@ -219,8 +219,7 @@
     if (!rows.length) return;
     const n = names(report);
     const coop = match.mode === "coop";
-    root.innerHTML = `<div class="section-title-main"><h2>回合细节复盘</h2><span class="section-rule"></span>
-        <small>开战瞬间的站位与装备，不回放过程</small></div>
+    root.innerHTML = `<div class="section-title-main"><h2>回合细节复盘</h2><span class="section-rule"></span></div>
       <div class="card rr-card">
         <div class="round-strip-wrap">
           <button class="icon-btn rr-prev" type="button" aria-label="上一回合"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
@@ -234,7 +233,6 @@
           <span><i style="background:var(--accent)"></i>特殊事件</span>
         </div>
         <div class="rr-round"></div>
-        <p class="ledger-note">格子按协议里的行列坐标排列，方向尚未与游戏画面逐一核对。</p>
       </div>`;
     const body = root.querySelector(".rr-round");
     const strip = root.querySelector(".rr-strip");

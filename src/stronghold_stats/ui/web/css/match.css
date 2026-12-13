@@ -1525,3 +1525,5 @@ td .dash { color: var(--muted); }
 /* 对局配置：两排共用一列标签宽度，图标左端对齐 */
 #matchConfig .config-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; align-items: center; }
 #matchConfig .config-row { display: contents; }
+
+.finance-card > small:empty { display: none; }
