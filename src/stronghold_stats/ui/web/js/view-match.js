@@ -810,7 +810,7 @@
       .map(
         (name) => `
         <span class="icon-chip${banned ? " ban" : ""}${opts.iconsOnly ? " icon-only" : ""}">
-          ${gameIcon(kind, name, size, { name, banned, active: true, tooltip: true })}
+          ${gameIcon(kind, name, size, { name, banned: false, active: true, tooltip: true })}
           ${opts.iconsOnly ? "" : `<span class="icon-chip-name">${escapeHtml(name)}</span>`}
         </span>`
       )
