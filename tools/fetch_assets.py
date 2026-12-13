@@ -80,6 +80,24 @@ def default_download(url: str, dest: Path, timeout: float = 20.0) -> None:
         raise
 
 
+# Boss name (as mapped from Skland bossId) -> enemy handbook id. Skland has no boss icons,
+# so these come from the community game resource mirror on GitHub.
+BOSS_ENEMIES: dict[str, str] = {
+    "假想敌：胄": "enemy_9013_acstmk",
+    "假想敌：铳": "enemy_9017_achunt",
+    "假想敌：管": "enemy_9021_acduml",
+    "盐风主教昆图斯": "enemy_1521_dslily",
+    "卢西恩，“猩红血钻”": "enemy_2016_csphtm",
+    "阿利斯泰尔，帝国余晖": "enemy_9032_aclionk",
+    "“萨米的意志”": "enemy_9033_acdeer",
+    "假想敌：械": "enemy_9029_acfnc",
+    "假想敌：茧": "enemy_9035_acspider",
+    "假想敌：鳍": "enemy_9037_aceel",
+    "矩兽": "enemy_2124_dyjsfg",
+}
+BOSS_ICON_URL = "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/enemy/{}.png"
+
+
 def build_asset_plan(
     cache_data: dict[str, Any],
     *,
@@ -242,6 +260,11 @@ def build_asset_plan(
             if m:
                 rich_text_map[str(rkey)] = m.group(1)
 
+    bosses_map = {}
+    for name, enemy_id in BOSS_ENEMIES.items():
+        url = BOSS_ICON_URL.format(enemy_id)
+        bosses_map[name] = {"id": enemy_id, "icon": queue(url, f"bosses/{enemy_id}.png"), "remote": url}
+
     manifest = {
         "chars": chars_map,
         "charByName": char_by_name,
@@ -249,6 +272,7 @@ def build_asset_plan(
         "strategies": strategies_map,
         "items": items_map,
         "season": season_info,
+        "bosses": bosses_map,
         "richText": rich_text_map,
     }
     tasks = [(url, rel) for rel, url in tasks_by_rel.items()]
@@ -282,7 +306,7 @@ def fetch_assets(
     manifest, tasks = build_asset_plan(cache_data, include_portraits=include_portraits)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    for sub in ("chars", "portraits", "bonds", "strategies", "items", "season"):
+    for sub in ("chars", "portraits", "bonds", "strategies", "items", "season", "bosses"):
         (out_dir / sub).mkdir(parents=True, exist_ok=True)
 
     dl = downloader or default_download

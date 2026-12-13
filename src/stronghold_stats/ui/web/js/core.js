@@ -284,6 +284,16 @@
         shopLevel: Number(opts.shopLevel || (meta ? meta.shopLevel : 0) || 0),
       };
     }
+    if (kind === "boss") {
+      const base = k.replace(/（[^）]*）$/, "").trim();
+      const meta = (assets.bosses || {})[base] || null;
+      return {
+        meta,
+        displayName: opts.name || base || "?",
+        local: meta ? meta.icon || "" : "",
+        remote: meta ? meta.remote || "" : "",
+      };
+    }
     return { meta: null, displayName: opts.name || k || "?", local: "", remote: "" };
   }
 
@@ -347,6 +357,10 @@
           ${_imgTag(info.local, info.remote, info.displayName)}
           ${slashHtml}
         </span>`;
+    }
+
+    if (kind === "boss") {
+      return `<span class="gi gi-boss${extraCls}" style="--gi-size:${sz}px">${_imgTag(info.local, info.remote, info.displayName)}</span>`;
     }
 
     if (kind === "bond") {

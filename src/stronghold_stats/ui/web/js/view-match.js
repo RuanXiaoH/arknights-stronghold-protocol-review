@@ -544,8 +544,8 @@
     const bossHtml =
       boss || secretBoss
         ? `<div class="squad-boss-row">
-            ${boss ? `<div class="boss-pill"><span class="boss-pill-tag">首领</span><span>${escapeHtml(boss)}</span></div>` : ""}
-            ${secretBoss ? `<div class="boss-pill secret"><span class="boss-pill-tag">隐藏首领</span><span>${escapeHtml(secretBoss)}</span></div>` : ""}
+            ${boss ? `<div class="boss-pill has-icon">${gameIcon("boss", boss, 40, { tooltip: false })}<span class="boss-pill-tag">首领</span><span>${escapeHtml(boss)}</span></div>` : ""}
+            ${secretBoss ? `<div class="boss-pill secret has-icon">${gameIcon("boss", secretBoss, 40, { tooltip: false })}<span class="boss-pill-tag">隐藏首领</span><span>${escapeHtml(secretBoss)}</span></div>` : ""}
           </div>`
         : "";
     const subBar = covsHtml || bossHtml ? `<div class="squad-sub-bar">${covsHtml}${bossHtml}</div>` : "";
