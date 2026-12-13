@@ -54,7 +54,7 @@
     card.className = "card finance-card";
     card.innerHTML = `<div class="card-head"><h3>资金收支</h3>
       <select class="gf-select" aria-label="资金统计回合"><option value="">全部回合</option>
-      ${rows.map((r,i)=>`<option value="${i}">第 ${r.number} 回合</option>`).join("")}</select></div>
+      ${rows.map((r,i)=>`<option value="${i}" data-round="${r.number}">第 ${r.number} 回合</option>`).join("")}</select></div>
       <div class="finance-pair"></div><small></small>`;
     grid.append(card);
     function donut(title, data, categories) {
@@ -128,8 +128,14 @@
     update();
   }
 
-  // Charts jump to the round review panel below.
+  // Charts jump to the round review panel below and point the finance card at the same round.
   function jump(_target, number) {
+    const select = document.querySelector(".finance-card select");
+    const option = select && [...select.options].find(o => o.dataset.round === String(number.round));
+    if (option && select.value !== option.value) {
+      select.value = option.value;
+      select.dispatchEvent(new Event("change"));
+    }
     window.SH.lineup?.select(number.round);
   }
 
