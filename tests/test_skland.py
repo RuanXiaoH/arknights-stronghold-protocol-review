@@ -496,3 +496,36 @@ def test_real_skland_dump_parses_cleanly():
     career = parse_skland_career(bundle["career"], catalog, season_id=bundle.get("season_id", ""))
     assert career["multi_total"] > 0
     assert len(career["title_type_cnt"]) == 6
+
+
+def test_apply_elite_equips_takes_elite_ids_from_career_records():
+    from stronghold_stats.skland import apply_elite_equips
+
+    def unit(chess, *equips):
+        return {"chessId": chess, "equips": [{"equipId": e} for e in equips]}
+
+    records = [{"id": "r1", "chessSquad": [unit("c1", "chess_item_3_07_e_a", "chess_item_6_03_e_a"), unit("c2")]},
+               {"id": "r2", "chessSquad": [unit("c9", "chess_item_1_01_e_a")]}]
+    career = {"history": {"records": [
+        {"id": "r1", "chessSquad": [unit("c1", "chess_item_3_07_e_b", "chess_item_6_03_e_a"), unit("c2")]},
+        {"id": "r2", "chessSquad": [unit("cX", "chess_item_1_01_e_b")]},  # different unit: untouched
+    ]}}
+    assert apply_elite_equips(records, career) == 1
+    assert records[0]["chessSquad"][0]["equips"][0]["equipId"] == "chess_item_3_07_e_b"
+    assert records[1]["chessSquad"][0]["equips"][0]["equipId"] == "chess_item_1_01_e_a"
+    assert apply_elite_equips(records, {}) == 0
+
+
+def test_elite_equip_maps_to_base_item_and_is_flagged():
+    if not DUMP_PATH.exists():
+        pytest.skip("local Skland dump unavailable")
+    from stronghold_stats.skland import apply_elite_equips
+
+    dump = json.loads(DUMP_PATH.read_text(encoding="utf-8"))
+    catalog = GarrisonResourceCatalog.from_api_data(dump["resource"])
+    records = dump["history"]["records"]
+    assert apply_elite_equips(records, dump["career"]) > 0
+    equips = [e for r in records for u in parse_skland_record(r, catalog).final_squad for e in u["equips"]]
+    elite = [e for e in equips if e["elite"]]
+    assert elite and all(e["item_id"].endswith("_e_b") for e in elite)
+    assert all(not e["name"].startswith("chess_item") for e in elite)

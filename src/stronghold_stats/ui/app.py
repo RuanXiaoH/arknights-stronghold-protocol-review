@@ -18,6 +18,7 @@ from stronghold_stats.skland import (
     SklandClient,
     SklandError,
     load_credentials,
+    apply_elite_equips,
     parse_skland_career,
     save_credentials,
     sync_records_to_db,
@@ -236,6 +237,7 @@ class StatsApi:
                     )
                     self.db.save_career(career_summary)
                     career_updated = True
+                apply_elite_equips(records, career_data)
             except SklandError:
                 pass
 

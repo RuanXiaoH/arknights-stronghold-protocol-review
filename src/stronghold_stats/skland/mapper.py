@@ -340,13 +340,17 @@ def parse_skland_record(
                 eq_id = str(eq or "").strip()
             if not eq_id:
                 continue
-            item_meta = catalog.items_by_id.get(eq_id, {})
+            # Elite equipment ids end in "_e_b"; the resource table only lists the "_e_a" base.
+            elite = eq_id.endswith("_e_b")
+            base_id = eq_id[:-1] + "a" if elite else eq_id
+            item_meta = catalog.items_by_id.get(eq_id) or catalog.items_by_id.get(base_id, {})
             equips_out.append(
                 {
                     "item_id": eq_id,
                     "name": str(item_meta.get("name") or eq_id),
                     "effect_desc": str(item_meta.get("effectDesc") or ""),
                     "icon_url": str(item_meta.get("iconUrl") or ""),
+                    "elite": elite,
                 }
             )
 
@@ -396,6 +400,44 @@ def parse_skland_record(
         is_demo=False,
         rounds=[],
     )
+
+
+def apply_elite_equips(records: list[dict[str, Any]], career_data: Any) -> int:
+    """Copy elite equipment ids from the career endpoint's records into history records.
+
+    The history endpoint reports every equipment by its normal id ("_e_a"); the copy of the
+    same records inside the career response keeps elite ids ("_e_b"). Units are matched by
+    position and chessId, equipment by base id, so nothing else in a record changes.
+    Returns the number of equipment entries upgraded to elite.
+    """
+    history = career_data.get("history") if isinstance(career_data, dict) else None
+    career_records = history.get("records") if isinstance(history, dict) else None
+    if not isinstance(career_records, list):
+        return 0
+    by_id = {str(r.get("id")): r for r in career_records if isinstance(r, dict) and r.get("id")}
+    base = lambda eq_id: eq_id[:-1] + "a" if eq_id.endswith("_e_b") else eq_id
+    changed = 0
+    for record in records:
+        other = by_id.get(str(record.get("id")))
+        squad, other_squad = record.get("chessSquad"), (other or {}).get("chessSquad")
+        if not isinstance(squad, list) or not isinstance(other_squad, list) or len(squad) != len(other_squad):
+            continue
+        for unit, other_unit in zip(squad, other_squad):
+            if not isinstance(unit, dict) or not isinstance(other_unit, dict):
+                continue
+            if unit.get("chessId") != other_unit.get("chessId"):
+                continue
+            equips, other_equips = unit.get("equips") or [], other_unit.get("equips") or []
+            if len(equips) != len(other_equips):
+                continue
+            for eq, other_eq in zip(equips, other_equips):
+                if not isinstance(eq, dict) or not isinstance(other_eq, dict):
+                    continue
+                mine, theirs = str(eq.get("equipId") or ""), str(other_eq.get("equipId") or "")
+                if theirs.endswith("_e_b") and mine != theirs and base(mine) == base(theirs):
+                    eq["equipId"] = theirs
+                    changed += 1
+    return changed
 
 
 def parse_skland_career(

@@ -31,6 +31,7 @@ from stronghold_stats.skland import (
     SklandClient,
     SklandError,
     load_credentials,
+    apply_elite_equips,
     parse_skland_career,
     parse_skland_record,
     save_credentials,
@@ -229,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
 
     raw_records = history_data.get("records") if isinstance(history_data, dict) else []
     records = [r for r in (raw_records or []) if isinstance(r, dict)]
+    apply_elite_equips(records, career_data)
     career_summary = (
         parse_skland_career(career_data, catalog, season_id=selected_season)
         if isinstance(career_data, dict) and career_data.get("career")
