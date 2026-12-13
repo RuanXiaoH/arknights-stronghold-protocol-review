@@ -161,8 +161,7 @@
         (rest.length ? `<small>未选：${rest.join("、")}</small>` : "") + "</div>");
     }
     const picks = (row.shop?.actions || []).filter(a => a.kind === "pick").length;
-    if (picks) parts.push(`<div class="lineup-line"><span class="rr-key">免费三选一</span><b>${picks} 次</b>` +
-      "<small>精锐后触发，二重奏可能连选两次，不等于精锐次数</small></div>");
+    if (picks) parts.push(`<div class="lineup-line"><span class="rr-key">碰牌奖励</span><b>${picks} 次</b></div>`);
     if (row.shop?.expected_bounty) parts.push(`<div class="lineup-line"><span class="rr-key">悬赏奖励</span>` +
       `<b>+${row.shop.expected_bounty} G</b><small>上回合击倒悬赏目标，按规则推算，已含在本回合开场资金</small></div>`);
     return parts.join("");
