@@ -54,7 +54,6 @@
     }
     return "";
   }
-  let covTab = "primary";
   let trendCov = "";
   let trendMenuOpen = false;
   const TREND_MAX_POINTS = 20;
@@ -500,95 +499,28 @@
    * H. Covenant Grid (same as v2)
    * ============================================================ */
   function renderCovenantSection(data) {
-    const totalMatches = Number((data.totals && data.totals.total_matches) || 0);
-    const primList = Array.isArray(data.by_primary_covenant) ? data.by_primary_covenant : [];
-    const appList = Array.isArray(data.by_covenant_appearance) ? data.by_covenant_appearance : [];
-    const nonStackList = Array.isArray(data.by_non_stack_covenant) ? data.by_non_stack_covenant : [];
-
-    let bodyHtml = "";
-    if (covTab === "primary") {
-      if (primList.length === 0) {
-        bodyHtml = emptyBlockHtml("NO PRIMARY COVENANT", "暂无核心盟约记录", "对局完成并识别主盟约后展示");
-      } else {
-        bodyHtml = `<div class="cov-grid">${primList
-          .map((c) => {
-            const col = rateColor(c.win_rate, c.total);
-            return `
-              <div class="cov-tile" data-tip-kind="bond" data-tip-key="${escapeHtml(c.covenant)}">
-                ${gameIcon("bond", c.covenant, 48, { tooltip: false })}
-                <div class="cov-tile-info">
-                  <div class="cov-tile-head">
-                    <span class="cov-tile-name">${escapeHtml(c.covenant)}</span>
-                    <span class="cov-tile-cnt">${c.total}局</span>
-                  </div>
-                  <div class="cov-tile-rate-row">
-                    <span class="cov-tile-rate" style="color:${col}">${formatPercent(c.win_rate, 0)}</span>
-                    <div class="cov-tile-bar"><div class="cov-tile-bar-fill" style="width:${Math.round(c.win_rate * 100)}%;background:${col}"></div></div>
-                  </div>
-                  <div class="cov-tile-meta">均 <b>${Math.round(c.avg_stack || 0)}</b> 层 · 最高 <b>${c.max_stack || 0}</b> 层</div>
+    const list = Array.isArray(data.covenants) ? data.covenants : [];
+    const layers = (c, v) => (c.stacking && v != null ? `<b>${Math.round(v)}</b> 层` : "—");
+    const bodyHtml = list.length === 0
+      ? emptyBlockHtml("", "暂无盟约记录", "")
+      : `<div class="cov-grid">${list
+          .map((c) => `
+            <div class="cov-tile" data-tip-kind="bond" data-tip-key="${escapeHtml(c.covenant)}">
+              ${gameIcon("bond", c.covenant, 48, { tooltip: false })}
+              <div class="cov-tile-info">
+                <div class="cov-tile-head">
+                  <span class="cov-tile-name">${escapeHtml(c.covenant)}</span>
+                  <span class="cov-tile-cnt">${c.count}局</span>
                 </div>
-              </div>
-            `;
-          })
-          .join("")}</div>`;
-      }
-    } else if (covTab === "appearance") {
-      if (appList.length === 0) {
-        bodyHtml = emptyBlockHtml("NO COVENANT APPEARANCE", "暂无盟约出场统计", "同步森空岛终局盟约后展示");
-      } else {
-        const maxCnt = Math.max(1, ...appList.map((c) => c.count || 0));
-        bodyHtml = `<div class="cov-grid">${appList
-          .map((c) => {
-            const share = totalMatches > 0 ? c.count / totalMatches : 0;
-            const barW = Math.round(((c.count || 0) / maxCnt) * 100);
-            return `
-              <div class="cov-tile" data-tip-kind="bond" data-tip-key="${escapeHtml(c.covenant)}">
-                ${gameIcon("bond", c.covenant, 48, { tooltip: false })}
-                <div class="cov-tile-info">
-                  <div class="cov-tile-head">
-                    <span class="cov-tile-name">${escapeHtml(c.covenant)}</span>
-                    <span class="cov-tile-cnt">${c.count}局</span>
-                  </div>
-                  <div class="cov-tile-rate-row">
-                    <span class="cov-tile-rate" style="color:var(--text-2)">${formatPercent(share, 0)}</span>
-                    <div class="cov-tile-bar"><div class="cov-tile-bar-fill" style="width:${barW}%;background:var(--rhodes)"></div></div>
-                  </div>
-                  <div class="cov-tile-meta">均 <b>${Math.round(c.avg_stack || 0)}</b> 层 · 最高 <b>${c.max_stack || 0}</b> 层</div>
+                <div class="cov-tile-rate-row">
+                  <span class="cov-tile-rate" style="color:var(--text-2)">${formatPercent(c.rate, 0)}</span>
+                  <div class="cov-tile-bar"><div class="cov-tile-bar-fill" style="width:${Math.round((c.rate || 0) * 100)}%;background:var(--rhodes)"></div></div>
                 </div>
+                <div class="cov-tile-meta">均 ${layers(c, c.avg_stack)} · 最高 ${layers(c, c.max_stack)}</div>
               </div>
-            `;
-          })
+            </div>
+          `)
           .join("")}</div>`;
-      }
-    } else {
-      if (nonStackList.length === 0) {
-        bodyHtml = emptyBlockHtml("NO EXTRA COVENANT", "暂无非叠层盟约记录", "对局激活「绝技」「调和」等非叠层盟约后展示");
-      } else {
-        const maxCnt = Math.max(1, ...nonStackList.map((c) => c.count || 0));
-        bodyHtml = `<div class="cov-grid">${nonStackList
-          .map((c) => {
-            const share = totalMatches > 0 ? c.count / totalMatches : 0;
-            const barW = Math.round(((c.count || 0) / maxCnt) * 100);
-            return `
-              <div class="cov-tile" data-tip-kind="bond" data-tip-key="${escapeHtml(c.covenant)}">
-                ${gameIcon("bond", c.covenant, 48, { tooltip: false })}
-                <div class="cov-tile-info">
-                  <div class="cov-tile-head">
-                    <span class="cov-tile-name">${escapeHtml(c.covenant)}</span>
-                    <span class="cov-tile-cnt">${c.count}局</span>
-                  </div>
-                  <div class="cov-tile-rate-row">
-                    <span class="cov-tile-rate" style="color:var(--text-2)">${formatPercent(share, 0)}</span>
-                    <div class="cov-tile-bar"><div class="cov-tile-bar-fill" style="width:${barW}%;background:var(--cover)"></div></div>
-                  </div>
-                  <div class="cov-tile-meta">出场占比 <b>${formatPercent(share, 1)}</b></div>
-                </div>
-              </div>
-            `;
-          })
-          .join("")}</div>`;
-      }
-    }
 
     return `
       <section class="section">
@@ -599,16 +531,6 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-head">
-            <div class="card-title-group">
-              <h3>盟约分布</h3>
-            </div>
-            <div class="segmented small" id="ovCovenantTabs">
-              <button type="button" data-cov-tab="primary" class="${covTab === "primary" ? "active" : ""}">核心盟约</button>
-              <button type="button" data-cov-tab="appearance" class="${covTab === "appearance" ? "active" : ""}">出场频率</button>
-              <button type="button" data-cov-tab="non_stack" class="${covTab === "non_stack" ? "active" : ""}">非叠层盟约</button>
-            </div>
-          </div>
           ${bodyHtml}
         </div>
       </section>
@@ -1091,11 +1013,6 @@
           const cur = window.SH.store.state.filters.strategy || "";
           window.SH.store.setFilter({ strategy: cur === name ? "" : name });
           return;
-        }
-        const covBtn = e.target.closest("button[data-cov-tab]");
-        if (covBtn && covBtn.dataset.covTab !== covTab) {
-          covTab = covBtn.dataset.covTab;
-          renderLowerOnly();
         }
       });
     }

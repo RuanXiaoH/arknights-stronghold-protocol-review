@@ -822,6 +822,7 @@ class MatchDatabase:
         prim_cov_buckets: dict[str, dict[str, Any]] = {}
         cov_appear_buckets: dict[str, dict[str, Any]] = {}
         non_stack_counts: dict[str, int] = {}
+        covenant_matches = 0
         boss_buckets: dict[str, dict[str, int]] = {}
         op_buckets: dict[str, dict[str, Any]] = {}
 
@@ -925,6 +926,10 @@ class MatchDatabase:
             for cov_name in m.active_non_stack_covenants or []:
                 if cov_name in NON_STACKING_COVENANTS:
                     non_stack_counts[cov_name] = non_stack_counts.get(cov_name, 0) + 1
+            if any(v > 0 for v in (m.final_covenants or {}).values()) or any(
+                c in NON_STACKING_COVENANTS for c in (m.active_non_stack_covenants or [])
+            ):
+                covenant_matches += 1
 
             # Bosses (normal & secret)
             if m.boss_name:
@@ -1069,6 +1074,22 @@ class MatchDatabase:
         by_non_stack_covenant = [
             {"covenant": k, "count": v}
             for k, v in sorted(non_stack_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+
+        covenants = [
+            {
+                "covenant": r["covenant"],
+                "count": r["count"],
+                "rate": r["count"] / covenant_matches if covenant_matches else 0.0,
+                "avg_stack": r.get("avg_stack"),
+                "max_stack": r.get("max_stack"),
+                "stacking": r["stacking"],
+            }
+            for r in sorted(
+                [dict(b, stacking=True) for b in by_covenant_appearance]
+                + [dict(b, stacking=False) for b in by_non_stack_covenant],
+                key=lambda x: (-x["count"], x["covenant"]),
+            )
         ]
 
         by_boss = [
@@ -1265,6 +1286,8 @@ class MatchDatabase:
             "by_primary_covenant": by_primary_covenant,
             "by_covenant_appearance": by_covenant_appearance,
             "by_non_stack_covenant": by_non_stack_covenant,
+            "covenants": covenants,
+            "covenant_matches": covenant_matches,
             "by_boss": by_boss,
             "top_operators": top_operators,
             "operator_winrates": operator_winrates,

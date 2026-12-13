@@ -276,6 +276,34 @@ def test_overview_round_distribution_boss_kills_and_recent_trend_title(tmp_path:
     ]
 
 
+def test_overview_covenants_merge_stacking_and_non_stacking(tmp_path: Path):
+    db = MatchDatabase(db_path=tmp_path / "stats.db", snapshots_dir=tmp_path / "snaps")
+    db.init_db()
+    rows = [
+        ("c1", {"灵巧": 300, "精准": 0}, ["绝技"]),
+        ("c2", {"灵巧": 100}, ["绝技", "精准"]),  # old sync misfiled 精准 as non-stack
+        ("c3", {}, []),  # no covenant data: not in the denominator
+    ]
+    for mid, final, extra in rows:
+        db.save_match(
+            MatchRecord(
+                match_id=mid,
+                started_at="2026-12-07 10:00:00",
+                result="loss",
+                final_round=9,
+                final_covenants=final,
+                active_non_stack_covenants=extra,
+            )
+        )
+
+    ov = db.compute_overview_stats(include_demo=False)
+    assert ov["covenant_matches"] == 2
+    assert ov["covenants"] == [
+        {"covenant": "灵巧", "count": 2, "rate": 1.0, "avg_stack": 200.0, "max_stack": 300, "stacking": True},
+        {"covenant": "绝技", "count": 2, "rate": 1.0, "avg_stack": None, "max_stack": None, "stacking": False},
+    ]
+
+
 def test_overview_tier_timing_win_loss_grouping(tmp_path: Path):
     db = MatchDatabase(db_path=tmp_path / "stats.db", snapshots_dir=tmp_path / "snaps")
     db.init_db()
