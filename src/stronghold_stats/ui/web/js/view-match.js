@@ -415,10 +415,10 @@
     return Math.round(n).toLocaleString();
   }
 
-  // Capture-only matches have no Skland squad: rebuild it from the last battle-start lineup.
-  function squadFromCapture(match) {
+  // Rebuild a squad from a battle-start lineup: the given round, or the last one recorded.
+  function squadFromCapture(match, round) {
     const rows = match.network?.rows || [];
-    const last = [...rows].reverse().find((r) => r.shop?.lineup?.board?.length);
+    const last = [...rows].reverse().find((r) => r.shop?.lineup?.board?.length && (round == null || r.number === round));
     if (!last) return [];
     const cat = match.network.catalog || {};
     const units = cat.units || {}, products = cat.products || {};
@@ -438,8 +438,14 @@
     if (!sec) return;
     sec.classList.remove("hidden");
 
-    const synced = Array.isArray(match.final_squad) && match.final_squad.length > 0;
-    const squad = synced ? match.final_squad : squadFromCapture(match);
+    // Per boss round when the capture has it; the last boss round is shown first.
+    const rounds = damageByRound(match);
+    const current = rounds.find((r) => r.round === pickRound) || rounds[rounds.length - 1] || null;
+    const lastRound = rounds.length ? rounds[rounds.length - 1].round : null;
+    // An earlier boss round shows the lineup it was fought with, not the end-of-game squad.
+    const earlier = current && current.round !== lastRound ? squadFromCapture(match, current.round) : [];
+    const synced = !earlier.length && Array.isArray(match.final_squad) && match.final_squad.length > 0;
+    const squad = earlier.length ? earlier : synced ? match.final_squad : squadFromCapture(match);
     const finalCovs = Object.entries(match.final_covenants || {}).sort((a, b) => {
       if (a[0] === match.primary_covenant) return -1;
       if (b[0] === match.primary_covenant) return 1;
@@ -452,9 +458,6 @@
     const secretBoss = (match.secret_boss_name || "").trim();
 
     // Damage, matched to squad members by char_id; the rest is listed apart.
-    // Per boss round when the capture has it; the last boss round is shown first.
-    const rounds = damageByRound(match);
-    const current = rounds.find((r) => r.round === pickRound) || rounds[rounds.length - 1] || null;
     const damage = current ? current.rows : damageRows(match);
     const totalDmg = damage.reduce((acc, r) => acc + r.damage, 0);
     const maxDmg = Math.max(1, ...damage.map((r) => r.damage));
@@ -476,7 +479,7 @@
     const upgradedCnt = squad.filter((u) => Boolean(u && (u.is_upgraded || u.elite))).length;
     const headTags = [
       squad.length ? `<span class="tag">${squad.length} 名干员${upgradedCnt > 0 ? ` · ${upgradedCnt} 精锐` : ""}</span>` : "",
-      !synced && squad.length ? '<span class="tag">取自最后一回合开战阵容</span>' : "",
+      !synced && !earlier.length && squad.length ? '<span class="tag">取自最后一回合开战阵容</span>' : "",
       totalDmg > 0
         ? `<span class="tag ok">${current ? `第 ${current.round} 回合伤害` : "Boss 总伤害"} ${Math.round(totalDmg).toLocaleString()}</span>`
         : "",

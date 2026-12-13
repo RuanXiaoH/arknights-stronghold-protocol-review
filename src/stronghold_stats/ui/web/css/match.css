@@ -1539,3 +1539,5 @@ td .dash { color: var(--muted); }
 .boss-pill.is-switch:not(.is-active) { opacity: .5; }
 .boss-pill.is-switch:not(.is-active):hover { opacity: .8; }
 .boss-pill.is-active { border-color: var(--accent); }
+.boss-pill.secret.is-switch:not(.is-active) { border-left-color: var(--text-2); }
+.boss-pill.secret.is-switch:not(.is-active) .boss-pill-tag { color: var(--muted); }
