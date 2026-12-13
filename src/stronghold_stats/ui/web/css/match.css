@@ -1520,7 +1520,6 @@ td .dash { color: var(--muted); }
 .rr-seen > summary small { margin-left: 6px; color: var(--muted); }
 .rr-seen .rr-ops { margin-top: 6px; }
 .rr-op.is-passed { opacity: .45; }
-.rr-op.is-passed:hover { opacity: 1; }
 
 /* 对局配置：两排共用一列标签宽度，图标左端对齐 */
 #matchConfig .config-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; align-items: center; }
