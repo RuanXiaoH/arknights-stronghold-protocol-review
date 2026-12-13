@@ -1504,3 +1504,7 @@ td .dash { color: var(--muted); }
 .finance-key > div { padding-left: 6px; padding-right: 6px; transition: background var(--dur, .15s) var(--ease, ease); cursor: default; }
 .finance-key > div.active { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
 .finance-key > div.empty { opacity: .45; }
+
+/* ---------- 精锐装备：黄色边框代替「精锐」字样 ---------- */
+.gi-item.is-elite { box-shadow: 0 0 0 1px var(--accent); }
+.lineup-item.is-elite { border-color: var(--accent); color: var(--text); }

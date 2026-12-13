@@ -497,6 +497,7 @@
             remote: eq.icon_url || "",
             effect: eq.effect_desc || "",
             tooltip: true,
+            className: /^精锐/.test(eq.name || "") || eq.is_golden || eq.elite ? "is-elite" : "",
           })
         )
         .join("");

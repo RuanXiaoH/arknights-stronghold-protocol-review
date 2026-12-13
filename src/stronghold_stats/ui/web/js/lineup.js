@@ -14,7 +14,10 @@
   }
 
   const baseItem = name => name.replace(/^精锐/, "");
-  const equipIcon = (name, size = 18) => gameIcon("item", baseItem(name), size, {name, tooltip: true});
+  // Elite equipment is marked with the accent frame instead of the "精锐" prefix.
+  const isElite = name => /^精锐/.test(name);
+  const equipIcon = (name, size = 18) => gameIcon("item", baseItem(name), size,
+    {name, tooltip: true, className: isElite(name) ? "is-elite" : ""});
 
   function unitIcon(code, n, size) {
     const info = n.units[code];
@@ -151,7 +154,7 @@
         ${group("备战席", L.bench.length ? `<div class="lineup-bench">${L.bench.map(u => unitHtml(u, n, true)).join("")}</div>` : "")}
         ${group("未装备的道具", L.spare.length ? `<div class="lineup-spare">${L.spare.map(e => {
           const name = n.product(e.code);
-          return `<span class="lineup-item">${equipIcon(name)}${escapeHtml(name)}</span>`;
+          return `<span class="lineup-item${isElite(name) ? " is-elite" : ""}">${equipIcon(name)}${escapeHtml(baseItem(name))}</span>`;
         }).join("")}</div>` : "")}`
       : '<div class="rr-empty">本回合没有开战阵容数据，重新导入录制文件后显示</div>';
     const elites = L ? L.board.filter(u => n.units[u.code]?.elite).length : null;
