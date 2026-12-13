@@ -43,6 +43,29 @@
   };
   let bound = false;
   let stratSort = { key: "total", dir: "desc" };
+  // Long rankings show the top 10 and bottom 5; the middle is folded until expanded.
+  const FOLD_TOP = 10;
+  const FOLD_BOTTOM = 5;
+  const expanded = { op: false, strat: false };
+
+  function foldList(list, key) {
+    if (expanded[key] || list.length <= FOLD_TOP + FOLD_BOTTOM) {
+      return { head: list, middle: [], tail: [] };
+    }
+    return {
+      head: list.slice(0, FOLD_TOP),
+      middle: list.slice(FOLD_TOP, list.length - FOLD_BOTTOM),
+      tail: list.slice(list.length - FOLD_BOTTOM),
+    };
+  }
+
+  function foldButton(key, hidden, total) {
+    if (hidden > 0) return `<button type="button" class="fold-btn" data-fold="${key}">展开其余 ${hidden} 项</button>`;
+    if (expanded[key] && total > FOLD_TOP + FOLD_BOTTOM) {
+      return `<button type="button" class="fold-btn" data-fold="${key}">收起</button>`;
+    }
+    return "";
+  }
   let covTab = "primary";
   let trendCov = "";
   let trendMenuOpen = false;
@@ -601,7 +624,7 @@
    * G. Strategy Sortable Table (same as v2)
    * ============================================================ */
   function renderStrategySection(data) {
-    const raw = Array.isArray(data.by_strategy) ? data.by_strategy.slice() : [];
+    const raw = Array.isArray(data.by_strategy) ? data.by_strategy.filter((r) => r && r.strategy) : [];
     const currentStrat = window.SH.store.state.filters.strategy || "";
 
     if (raw.length === 0) {
@@ -637,8 +660,7 @@
       return `<th data-sort-key="${key}" class="${active ? "sort-active" : ""}">${label}${arrow ? `<span class="strat-sort-arrow">${arrow}</span>` : ""}</th>`;
     };
 
-    const rowsHtml = raw
-      .map((r) => {
+    const stratRow = (r) => {
         const c = rateColor(r.win_rate, r.total);
         const sampleAttr = r.total < 3 ? ' title="样本不足"' : "";
         const isFiltered = currentStrat && currentStrat === r.strategy;
@@ -665,8 +687,13 @@
             <td>${formatDuration(r.avg_duration_sec)}</td>
           </tr>
         `;
-      })
-      .join("");
+    };
+    const fold = foldList(raw, "strat");
+    const stratFold = foldButton("strat", fold.middle.length, raw.length);
+    const rowsHtml =
+      fold.head.map(stratRow).join("") +
+      (stratFold ? `<tr class="fold-row"><td colspan="5">${stratFold}</td></tr>` : "") +
+      fold.tail.map(stratRow).join("");
 
     return `
       <section class="section">
@@ -825,12 +852,7 @@
       : Array.isArray(data.top_operators)
       ? data.top_operators
       : [];
-    const modeTag = hasWinratesField ? "至少 3 场" : "按场次";
-
-    const bodyHtml =
-      list.length > 0
-        ? `<div class="op-wr-list">${list
-            .map((op) => {
+    const opRow = (op) => {
               const picks = Number(op.picks || 0);
               const wins = Number(op.wins || 0);
               const wr = Number(op.win_rate || 0);
@@ -857,8 +879,14 @@
                   <span class="op-wr-stat"><b style="color:${col}">${formatPercent(wr, 0)}</b> · ${picks} 场</span>
                 </div>
               `;
-            })
-            .join("")}</div>`
+    };
+    const fold = foldList(list, "op");
+    const opFold = foldButton("op", fold.middle.length, list.length);
+    const bodyHtml =
+      list.length > 0
+        ? `<div class="op-wr-list">${fold.head.map(opRow).join("")}</div>` +
+          (opFold ? `<div class="fold-bar">${opFold}</div>` : "") +
+          (fold.tail.length ? `<div class="op-wr-list">${fold.tail.map(opRow).join("")}</div>` : "")
         : emptyBlockHtml(
             "NO OPERATOR WINRATES",
             hasWinratesField ? "暂无满 3 场的干员记录" : "暂无常用干员数据",
@@ -876,12 +904,6 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-head">
-            <div class="card-title-group">
-              <h3>干员胜率排行</h3>
-            </div>
-            <span class="tag">${modeTag}</span>
-          </div>
           ${bodyHtml}
         </div>
       </section>
@@ -1468,6 +1490,12 @@
         }
         if (e.target.closest("#connectSklandBtn")) {
           window.SH.store.syncSkland();
+          return;
+        }
+        const foldBtn = e.target.closest("button[data-fold]");
+        if (foldBtn) {
+          expanded[foldBtn.dataset.fold] = !expanded[foldBtn.dataset.fold];
+          renderLowerOnly();
           return;
         }
         const sortTh = e.target.closest("th[data-sort-key]");
