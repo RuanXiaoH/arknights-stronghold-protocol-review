@@ -107,19 +107,18 @@
       (chips.length ? `<div class="rr-chips">${chips.join("")}</div>` : "");
   }
 
-  function bondsHtml(row, prev, n) {
+  // Battle-start covenants only; per-round growth lives in the trend chart above.
+  function bondsHtml(row, n) {
     const now = row.shop?.battle_bonds || {};
-    const before = prev?.shop?.battle_bonds || {};
     const list = Object.entries(now)
       .filter(([, b]) => b.permanent > 0 || b.active)
-      .map(([id, b]) => ({id, b, gain: b.permanent - (before[id]?.permanent ?? 0)}))
-      .sort((x, y) => Number(y.b.active) - Number(x.b.active) || y.b.permanent - x.b.permanent);
+      .sort(([, x], [, y]) => Number(y.active) - Number(x.active) || y.permanent - x.permanent);
     if (!list.length) return "";
-    return `<div class="rr-bonds">${list.map(({id, b, gain}) => {
+    return `<div class="rr-bonds">${list.map(([id, b]) => {
       const name = n.bonds[id] || "盟约 #" + id;
-      return `<span class="rr-bond${b.active ? "" : " is-off"}">
-        ${gameIcon("bond", name, 30, {stack: b.permanent || "", active: b.active, tooltip: true})}
-        <span>${escapeHtml(name)}${gain > 0 ? `<em>+${gain}</em>` : ""}</span></span>`;
+      return `<span class="rr-bond${b.active ? "" : " is-off"}" title="${escapeHtml(name)}${b.active ? "" : "（未激活）"}">
+        ${gameIcon("bond", name, 24, {active: b.active, tooltip: true})}
+        <b>${b.permanent || ""}</b><small>${escapeHtml(name)}</small></span>`;
     }).join("")}</div>`;
   }
 
@@ -147,7 +146,7 @@
   }
 
   function roundHtml(rows, index, n, coop) {
-    const row = rows[index], prev = rows[index - 1];
+    const row = rows[index];
     const L = row.shop?.lineup;
     const left = L ? `
         <div class="lineup-field">${boardHtml(L.board, n)}</div>
@@ -168,9 +167,9 @@
       <div class="rr-body">
         <div class="rr-left">${group("开战阵容", left)}</div>
         <div class="rr-right">
+          ${group("开战盟约", bondsHtml(row, n))}
           ${numbersHtml(row, coop)}
           ${group("商店操作", row.shop ? shopHtml(row, n) : "")}
-          ${group("开战盟约", bondsHtml(row, prev, n))}
           ${group("事件与奖励", eventHtml(row, n))}
         </div>
       </div>`;
