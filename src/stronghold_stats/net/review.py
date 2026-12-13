@@ -8,6 +8,7 @@ from pathlib import Path
 from ..models import MatchRecord
 from .assembler import FrameAssembler
 from .catalog import catalog_for
+from .damage import damage_report, damage_stats
 from .match import BOSS_ROUNDS, BOUNTY_MESSAGES, is_battle_connection, summarize
 from .messages import DECODERS
 from .ledger import SHOP_MESSAGES
@@ -76,13 +77,15 @@ def import_capture(db, path: Path):
                     row[field] = None
             rows.append(dict(row, number=n, boss=n in BOSS_ROUNDS, shop=battle.economy.get(n)))
         report = dict(rows=rows, settled=battle.settled, errors=sum(battle.decode_errors.values()),
-                      boss_wins=battle.defeated_boss_rounds, catalog=catalog_for(battle))
+                      boss_wins=battle.defeated_boss_rounds, catalog=catalog_for(battle),
+                      damage=damage_report(battle))
         match = MatchRecord(
             match_id=match_id, started_at=start.isoformat(" ", "seconds"),
             ended_at=end.isoformat(" ", "seconds"), mode=mode, difficulty="",
             duration_sec=int(battle.ended_at - battle.started_at),
             final_round=battle.last_round,
             result={"cleared": "win", "eliminated": "loss"}.get(battle.result, "unknown"),
+            damage_stats=damage_stats(battle),
         )
         db.save_network_report(match, report)
         ids.append(match_id)

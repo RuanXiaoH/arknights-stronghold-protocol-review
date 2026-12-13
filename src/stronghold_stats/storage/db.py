@@ -292,11 +292,15 @@ class MatchDatabase:
         with self._connect() as conn:
             conn.execute("""
                 INSERT INTO matches (match_id, started_at, ended_at, mode, difficulty,
-                                     duration_sec, final_round, result, network_report)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(match_id) DO UPDATE SET network_report=excluded.network_report
+                                     duration_sec, final_round, result, network_report,
+                                     damage_stats_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(match_id) DO UPDATE SET network_report=excluded.network_report,
+                    damage_stats_json=CASE WHEN excluded.damage_stats_json != '[]'
+                        THEN excluded.damage_stats_json ELSE matches.damage_stats_json END
             """, (match.match_id, match.started_at, match.ended_at, match.mode, match.difficulty,
-                  match.duration_sec, match.final_round, match.result, json.dumps(report)))
+                  match.duration_sec, match.final_round, match.result, json.dumps(report),
+                  json.dumps(match.damage_stats, ensure_ascii=False)))
 
     def network_report(self, match_id: str):
         with self._connect() as conn:

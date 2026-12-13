@@ -30,6 +30,8 @@ from .messages import (
     HelpFinish,
     Scene,
     SelfFinish,
+    DownSteps,
+    UpStep,
     WireError,
     decode,
 )
@@ -65,6 +67,35 @@ class RoundStats:
 
 
 @dataclass
+class BossDamage:
+    """Damage seen by this client in one boss round (341 up + 344/348 board).
+
+    Only the local player's hits are complete. Teammates' damage shows up in
+    our uploads in co-op but cannot be tied to their operators.
+    """
+
+    round: int
+    first: float = 0.0  # time of the first damage event
+    last: float = 0.0  # time of the last damage event
+    units: dict[int, int] = field(default_factory=dict)  # own piece instance -> damage
+    hits: dict[int, int] = field(default_factory=dict)  # own piece instance -> number of hits
+    timeline: dict[int, list[int]] = field(default_factory=dict)  # instance -> damage per second
+    other: int = 0  # own damage not tied to a piece (attacker -1 / unknown instance)
+    teammates: dict[int, int] = field(default_factory=dict)  # seat -> damage credited to other seats
+    pieces: dict[int, int] = field(default_factory=dict)  # instance -> chess code at fight time
+    board: dict[int, int] = field(default_factory=dict)  # chess code -> latest official total (top 3)
+    board_seq: int = -1
+
+    @property
+    def duration(self) -> float:
+        return max(0.0, self.last - self.first)
+
+    @property
+    def total(self) -> int:
+        return sum(self.units.values()) + self.other
+
+
+@dataclass
 class MatchSummary:
     mode_id: str = ""
     stage_id: str = ""
@@ -82,6 +113,7 @@ class MatchSummary:
     ended_at: float = 0.0
     economy: dict = field(default_factory=dict)
     squad: dict[str, str] = field(default_factory=dict)
+    boss_damage: dict[int, BossDamage] = field(default_factory=dict)
 
     @property
     def last_round(self) -> int:
@@ -122,6 +154,9 @@ class MatchBuilder:
         self._choices = {}
         self._extras = {}
         self._kills = set()
+        self._pieces: dict[int, int] = {}
+        self._boss_round = 0
+        self._steps: set[tuple[int, int]] = set()
 
     def feed(self, frame: Frame) -> None:
         if frame.is_heartbeat:
@@ -136,6 +171,7 @@ class MatchBuilder:
         try:
             if (frame.direction, frame.message_id) in SHOP_MESSAGES:
                 self.ledger.feed(frame, self.summary.self_uid)
+                self._track_pieces()
                 return
             msg = decode(frame.direction, frame.message_id, frame.body)
         except WireError:
@@ -163,6 +199,62 @@ class MatchBuilder:
             self._self_finish[msg.round] = msg  # resends replace earlier copies
         elif isinstance(msg, HelpFinish):
             self._help_finish[msg.round] = msg
+        elif isinstance(msg, UpStep):
+            self._up_step(msg, frame.time)
+        elif isinstance(msg, DownSteps):
+            self._down_steps(msg)
+
+    def _track_pieces(self) -> None:
+        snap = self.ledger.last
+        if snap and snap.get("seat") == self.summary.self_uid and snap.get("pieces"):
+            self._pieces = dict(snap["pieces"])
+
+    def _boss(self) -> BossDamage | None:
+        # Uploads can trail the next scene by a batch, so keep the last boss round open.
+        if not self._boss_round:
+            return None
+        n = self._boss_round
+        return self.summary.boss_damage.setdefault(n, BossDamage(n))
+
+    def _up_step(self, msg: UpStep, time: float) -> None:
+        if not msg.damage:
+            return
+        boss = self._boss()
+        if boss is None or (boss.round, msg.seq) in self._steps:
+            return
+        self._steps.add((boss.round, msg.seq))
+        me = self.summary.self_uid if self.summary.self_uid is not None else msg.uid
+        if not boss.first:
+            boss.first = time
+            boss.pieces = dict(self._pieces)
+        boss.last = max(boss.last, time)
+        second = int(time - boss.first)
+        for hit in msg.damage:
+            if hit.player != me:
+                boss.teammates[hit.player] = boss.teammates.get(hit.player, 0) + hit.amount
+                continue
+            if hit.attacker not in boss.pieces and hit.attacker in self._pieces:
+                boss.pieces[hit.attacker] = self._pieces[hit.attacker]
+            if hit.attacker < 0 or hit.attacker not in boss.pieces:
+                boss.other += hit.amount
+                continue
+            unit = hit.attacker
+            boss.units[unit] = boss.units.get(unit, 0) + hit.amount
+            boss.hits[unit] = boss.hits.get(unit, 0) + 1
+            line = boss.timeline.setdefault(unit, [])
+            line.extend([0] * (second + 1 - len(line)))
+            line[second] += hit.amount
+
+    def _down_steps(self, msg: DownSteps) -> None:
+        boss = self._boss()
+        if boss is None:
+            return
+        me = self.summary.self_uid
+        for step in msg.steps:
+            if step.board is None or step.seq < boss.board_seq:
+                continue
+            boss.board_seq = step.seq
+            boss.board = {code: dmg for player, code, dmg in step.board if me is None or player == me}
 
     def finish(self) -> MatchSummary:
         s = self.summary
@@ -271,6 +363,9 @@ class MatchBuilder:
         if scene.phase == "self" and scene.extra_spawns:
             self._extras[scene.round] = scene.extra_spawns
         self.ledger.scene(scene, s.self_uid)
+        self._track_pieces()
+        if scene.phase == "boss" and scene.round in BOSS_ROUNDS:
+            self._boss_round = scene.round
         rnd = s.round(scene.round)
         if not rnd.phases or rnd.phases[-1] != scene.phase:
             rnd.phases.append(scene.phase)
@@ -335,6 +430,7 @@ def is_battle_connection(frames: Iterable[Frame]) -> bool:
 
 __all__ = [
     "BOSS_ROUNDS",
+    "BossDamage",
     "HELP_FINISH",
     "SCENE",
     "SELF_FINISH",

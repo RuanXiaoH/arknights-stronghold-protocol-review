@@ -22,6 +22,11 @@ SCENE = 302  # down: phase change
 RUNTIME = 310  # down: every player's hp / connection
 SELF_FINISH = 311  # up: own regular battle finished
 HELP_FINISH = 313  # up: co-defense (协防) finished
+UP_STEP = 341  # up: lockstep actions reported by this client (boss damage)
+DOWN_STEPS = 344  # down: batch of lockstep steps
+DOWN_STEP = 348  # down: one lockstep step (official damage board)
+DAMAGE_OP = 3  # 341 action: (damage, attacker instance, source, player)
+BOARD_OP = 20  # 344/348 action: n x (player, chess code, damage)
 
 # Scene state byte -> phase name.
 PHASES = {
@@ -458,12 +463,81 @@ def decode_help_finish(body: bytes) -> HelpFinish:
     return HelpFinish(round_number, rejoin, remaining, kills)
 
 
+def _actions(r: Reader) -> list[tuple[int, list[int]]]:
+    return [(r.u8(), r.ints()) for _ in range(r.count())]
+
+
+@dataclass(frozen=True)
+class Damage:
+    amount: int
+    attacker: int  # piece instance id; -1 = not an operator
+    source: int  # 1 for operators, 0 seen with attacker -1
+    player: int  # seat credited with the damage
+
+
+@dataclass(frozen=True)
+class UpStep:
+    """341 (up): one lockstep step from this client. Only boss rounds carry damage."""
+
+    seq: int
+    uid: int
+    damage: list[Damage]
+
+
+def decode_up_step(body: bytes) -> UpStep:
+    r = Reader(body)
+    seq = r.i32()
+    uid = r.u8()
+    damage = [Damage(*p) for op, p in _actions(r) if op == DAMAGE_OP and len(p) == 4]
+    r.finish()
+    return UpStep(seq, uid, damage)
+
+
+@dataclass(frozen=True)
+class DownStep:
+    seq: int
+    board: list[tuple[int, int, int]] | None  # (player, chess code, cumulative damage)
+
+
+@dataclass(frozen=True)
+class DownSteps:
+    """344/348 (down): lockstep steps. The board lists only the receiving player's top 3."""
+
+    steps: list[DownStep]
+
+
+def _down_step(r: Reader) -> DownStep:
+    seq, _ = r.read("ii")
+    board = None
+    for op, p in _actions(r):
+        if op == BOARD_OP and p and len(p) % 3 == 0:
+            board = [tuple(p[i : i + 3]) for i in range(0, len(p), 3)]
+    return DownStep(seq, board)
+
+
+def decode_down_steps(body: bytes) -> DownSteps:
+    r = Reader(body)
+    steps = [_down_step(r) for _ in range(r.count())]
+    r.finish()
+    return DownSteps(steps)
+
+
+def decode_down_step(body: bytes) -> DownSteps:
+    r = Reader(body)
+    step = _down_step(r)
+    r.finish()
+    return DownSteps([step])
+
+
 DECODERS = {
     ("down", FULL_STATE): decode_full_state,
     ("down", SCENE): decode_scene,
     ("down", RUNTIME): decode_runtime,
     ("up", SELF_FINISH): decode_self_finish,
     ("up", HELP_FINISH): decode_help_finish,
+    ("up", UP_STEP): decode_up_step,
+    ("down", DOWN_STEPS): decode_down_steps,
+    ("down", DOWN_STEP): decode_down_step,
 }
 
 
