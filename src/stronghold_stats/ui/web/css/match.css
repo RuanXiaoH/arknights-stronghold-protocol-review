@@ -1527,3 +1527,10 @@ td .dash { color: var(--muted); }
 #matchConfig .config-row { display: contents; }
 
 .finance-card > small:empty { display: none; }
+
+/* 事件与奖励：标签做成带色条的小标题，和说明小字区分开 */
+.lineup-line + .lineup-line { margin-top: 8px; }
+.lineup-line .rr-key { color: var(--text); font-size: 12px; font-weight: 600; padding: 2px 8px;
+  background: var(--surface-2); border-left: 2px solid var(--accent); }
+.lineup-line > b { font-size: 13px; }
+.lineup-line small { padding-left: 10px; }
