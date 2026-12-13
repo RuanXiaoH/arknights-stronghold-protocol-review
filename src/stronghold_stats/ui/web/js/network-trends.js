@@ -96,16 +96,18 @@
           name,value:sum(available.map(x=>x[key])),itemStyle:{color},
         }));
         const total = sum(slices.map(x=>x.value));
+        // Largest first; categories with nothing in them are left out.
+        const shown = slices.filter(s=>s.value>0).sort((a,b)=>b.value-a.value);
         box.querySelector("strong").textContent = available.length ? total+" G" : "暂无数据";
-        key.innerHTML = slices.map(({name,value,itemStyle}) =>
-          `<div data-name="${name}"${value > 0 ? "" : ' class="empty"'}><i style="background:${itemStyle.color}"></i>${name}<b>${available.length ? value+" G" : "—"}</b>
-          <span>${total ? (100*value/total).toFixed(1)+"%" : "—"}</span></div>`).join("");
+        key.innerHTML = shown.map(({name,value,itemStyle}) =>
+          `<div data-name="${name}"><i style="background:${itemStyle.color}"></i>${name}<b>${value} G</b>
+          <span>${(100*value/total).toFixed(1)}%</span></div>`).join("");
         chart.setOption({animation:false,tooltip:chartTooltip({trigger:"item",confine:true,
           formatter:p=>p.name+"　"+p.value+" G"}),
           series:[{type:"pie",radius:["66%","88%"],label:{show:false},stillShowZeroSum:false,
             emphasis:{scale:true,scaleSize:6},
             emptyCircleStyle:{color:c.line},itemStyle:{borderColor:c.surface,borderWidth:2},
-            data:slices.filter(s=>s.value>0)}]});
+            data:shown}]});
       };
     }
     const drawIncome = donut("资金获取",income,[
