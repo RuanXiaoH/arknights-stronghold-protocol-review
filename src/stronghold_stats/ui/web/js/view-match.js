@@ -705,14 +705,12 @@
 
     el("strategyTitle").textContent = strategyLabel(match.strategy, match.strategy_initiator);
 
+    // Only what identifies the match; spending and damage live in the stats row below.
     const metaParts = [
-      match.network && match.skland_synced && match.final_round !== finalRound ? `森空岛记录 R${match.final_round}` : "",
-      match.network && match.kill_count != null ? `总击杀 ${match.kill_count}` : "",
-      match.network && match.skland_total_gold_spent != null ? `整局消费 ${match.skland_total_gold_spent} G` : "",
-      match.network && match.duration_sec > 0 ? formatDuration(match.duration_sec) : "",
       modeShort(match.mode),
       match.difficulty || (match.network ? "" : "常规模拟"),
-      match.started_at || "",
+      match.network && match.duration_sec > 0 ? formatDuration(match.duration_sec) : "",
+      String(match.started_at || "").replace(/(\d{1,2}:\d{2}):\d{2}$/, "$1"),
     ];
     el("heroMeta").innerHTML = metaParts
       .filter(Boolean)
