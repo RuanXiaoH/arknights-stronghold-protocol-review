@@ -203,7 +203,7 @@
           ${item("场均兜怪", num(cap.avg_covered), cap.covered_samples)}
           ${item("R14 Boss 场均伤害", dmg["14"] != null ? shortDamage(dmg["14"]) : null, dmgN["14"] ?? 0)}
           ${item("R15 Boss 场均伤害", dmg["15"] != null ? shortDamage(dmg["15"]) : null, dmgN["15"] ?? 0)}
-          ${item("场均付费刷新", num(cap.avg_paid_refresh), cap.refresh_samples)}
+          ${item("场均刷新", num(cap.avg_refresh), cap.refresh_samples)}
         </div>
       </section>
     `;
@@ -372,7 +372,22 @@
    * G. Strategy Sortable Table (same as v2)
    * ============================================================ */
   function renderStrategySection(data) {
-    const raw = Array.isArray(data.by_strategy) ? data.by_strategy.filter((r) => r && r.strategy && r.strategy !== "未知") : [];
+    // Capture-only averages are flattened onto the row so the table can sort by them.
+    const raw = (Array.isArray(data.by_strategy) ? data.by_strategy : [])
+      .filter((r) => r && r.strategy && r.strategy !== "未知")
+      .map((r) => {
+        const c = r.capture || {};
+        const dmg = c.avg_boss_damage || {};
+        return {
+          ...r,
+          cap_matches: c.matches || 0,
+          cap_leaked: c.avg_leaked,
+          cap_covered: c.avg_covered,
+          cap_r14: dmg["14"],
+          cap_r15: dmg["15"],
+          cap_refresh: c.avg_refresh,
+        };
+      });
     const currentStrat = window.SH.store.state.filters.strategy || "";
 
     if (raw.length === 0) {
@@ -396,8 +411,8 @@
         const nb = strategyLabel(b.strategy, b.initiator);
         return dir * na.localeCompare(nb, "zh-CN");
       }
-      const va = Number(a[stratSort.key] ?? 0);
-      const vb = Number(b[stratSort.key] ?? 0);
+      const va = Number(a[stratSort.key] ?? -1);
+      const vb = Number(b[stratSort.key] ?? -1);
       if (va !== vb) return dir * (va - vb);
       return (b.total || 0) - (a.total || 0);
     });
@@ -408,7 +423,9 @@
       return `<th data-sort-key="${key}" class="${active ? "sort-active" : ""}">${label}${arrow ? `<span class="strat-sort-arrow">${arrow}</span>` : ""}</th>`;
     };
 
+    const capNum = (v) => (v == null ? "—" : Number(v).toFixed(1).replace(/\.0$/, ""));
     const stratRow = (r) => {
+        const capTitle = r.cap_matches ? ` title="抓包 ${r.cap_matches} 局"` : "";
         const c = rateColor(r.win_rate, r.total);
         const sampleAttr = r.total < 3 ? ' title="样本不足"' : "";
         const isFiltered = currentStrat && currentStrat === r.strategy;
@@ -432,7 +449,11 @@
               </div>
             </td>
             <td>${r.avg_gold_spent > 0 ? `${Math.round(r.avg_gold_spent)}G` : "—"}</td>
-            <td>${formatDuration(r.avg_duration_sec)}</td>
+            <td${capTitle}>${capNum(r.cap_leaked)}</td>
+            <td${capTitle}>${capNum(r.cap_covered)}</td>
+            <td${capTitle}>${r.cap_r14 != null ? shortDamage(r.cap_r14) : "—"}</td>
+            <td${capTitle}>${r.cap_r15 != null ? shortDamage(r.cap_r15) : "—"}</td>
+            <td${capTitle}>${capNum(r.cap_refresh)}</td>
           </tr>
         `;
     };
@@ -440,7 +461,7 @@
     const stratFold = foldButton("strat", fold.middle.length, raw.length);
     const rowsHtml =
       fold.head.map(stratRow).join("") +
-      (stratFold ? `<tr class="fold-row"><td colspan="5">${stratFold}</td></tr>` : "") +
+      (stratFold ? `<tr class="fold-row"><td colspan="9">${stratFold}</td></tr>` : "") +
       fold.tail.map(stratRow).join("");
 
     return `
@@ -460,7 +481,11 @@
                   ${th("total", "场次")}
                   ${th("win_rate", "胜率")}
                   ${th("avg_gold_spent", "均消费")}
-                  ${th("avg_duration_sec", "均时长")}
+                  ${th("cap_leaked", "均漏怪")}
+                  ${th("cap_covered", "均兜怪")}
+                  ${th("cap_r14", "R14 伤害")}
+                  ${th("cap_r15", "R15 伤害")}
+                  ${th("cap_refresh", "均刷新")}
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
@@ -643,21 +668,19 @@
               : "同步终局阵容后统计干员胜率"
           );
 
-    // Pick rate: share of matches (with a known final squad) that fielded the operator.
-    const picks = Array.isArray(data.operator_pick_rates) ? data.operator_pick_rates : [];
-    const squadMatches = Number(data.squad_matches || 0);
+    // Grab rate (captured matches): buys / times the shop offered the operator.
+    const picks = Array.isArray(data.operator_grab_rates) ? data.operator_grab_rates : [];
     const pickRow = (op) => {
-      const rate = Number(op.pick_rate || 0);
-      const wr = Number(op.win_rate || 0);
+      const rate = Number(op.grab_rate || 0);
       const tipHtml =
         `<div class="tip-head"><b>${escapeHtml(op.name)}</b></div>` +
-        `<div class="tip-body">抓取 ${op.matches}/${squadMatches} 局 · 胜率 <b style="color:${rateColor(wr, op.matches)}">${formatPercent(wr, 0)}</b></div>`;
+        `<div class="tip-body">商店出现 ${op.seen} 次 · 买下 ${op.grabbed} 次</div>`;
       return `
         <div class="op-wr-row" data-tip-html="${escapeHtml(tipHtml)}">
-          ${gameIcon("char", op.char_id || op.name, 34, { name: op.name, remote: op.avatar_url, tooltip: false })}
+          ${gameIcon("char", op.char_id || op.name, 34, { name: op.name, tooltip: false })}
           <span class="op-wr-name">${escapeHtml(op.name)}</span>
           <div class="op-wr-track"><div class="op-wr-fill" style="width:${Math.round(rate * 100)}%;background:var(--accent)"></div></div>
-          <span class="op-wr-stat"><b style="color:var(--accent)">${formatPercent(rate, 0)}</b> · ${op.matches} 局</span>
+          <span class="op-wr-stat"><b style="color:var(--accent)">${formatPercent(rate, 0)}</b> · ${op.grabbed}/${op.seen}</span>
         </div>`;
     };
     const PICK_TOP = FOLD_TOP + FOLD_BOTTOM;
@@ -672,7 +695,7 @@
     const pickBody = picks.length
       ? `<div class="op-wr-list">${pickShown.map(pickRow).join("")}</div>` +
         (pickFold ? `<div class="fold-bar">${pickFold}</div>` : "")
-      : emptyBlockHtml("", "暂无终局阵容数据", "同步森空岛后统计干员抓取率");
+      : emptyBlockHtml("", "暂无抓包对局", "开启抓包录制后统计干员抓取率");
     const bodyHtml = opTab === "pick" ? pickBody : winBody;
 
     return `

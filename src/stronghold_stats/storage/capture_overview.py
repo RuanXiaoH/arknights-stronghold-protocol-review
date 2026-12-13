@@ -6,6 +6,12 @@ from collections.abc import Iterable
 from typing import Any
 
 
+REFRESH_KINDS = ("refresh", "free")
+MIN_SEEN = 3
+# Shop shelves that are a fresh offer; "other" restores a shelf after a choice and "pick" is a 3-choose-1.
+OFFER_SOURCES = ("opening", "refresh", "free")
+
+
 def _avg(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 2) if values else None
 
@@ -23,6 +29,7 @@ def capture_overview(items: Iterable[tuple[str, dict]]) -> dict[str, Any]:
 
     `items` are (mode, network_report) pairs. Each figure is averaged only over the
     matches that recorded it, and the sample size is returned next to it.
+    Refreshes count both paid and free ones.
     """
     leaked: list[float] = []
     covered: list[float] = []
@@ -44,7 +51,7 @@ def capture_overview(items: Iterable[tuple[str, dict]]) -> dict[str, Any]:
         shops = [r.get("shop") for r in rows if isinstance(r.get("shop"), dict)]
         if shops:
             refresh.append(sum(
-                1 for shop in shops for a in shop.get("actions") or [] if a.get("kind") == "refresh"
+                1 for shop in shops for a in shop.get("actions") or [] if a.get("kind") in REFRESH_KINDS
             ))
         for number, fight in ((report or {}).get("damage") or {}).items():
             if fight and fight.get("total"):
@@ -55,8 +62,40 @@ def capture_overview(items: Iterable[tuple[str, dict]]) -> dict[str, Any]:
         "leaked_samples": len(leaked),
         "avg_covered": _avg(covered),
         "covered_samples": len(covered),
-        "avg_paid_refresh": _avg(refresh),
+        "avg_refresh": _avg(refresh),
         "refresh_samples": len(refresh),
         "avg_boss_damage": {k: _avg(v) for k, v in sorted(boss.items(), key=lambda kv: int(kv[0]))},
         "boss_samples": {k: len(v) for k, v in boss.items()},
     }
+
+
+def operator_grab_rates(reports: Iterable[dict]) -> list[dict[str, Any]]:
+    """Per operator: how often it was bought when the shop offered it (buys / shop appearances)."""
+    stats: dict[str, dict[str, Any]] = {}
+    for report in reports:
+        units = ((report or {}).get("catalog") or {}).get("units") or {}
+
+        def entry(code):
+            info = units.get(str(code))
+            if not info or not info.get("char_id"):
+                return None
+            name = str(info.get("name") or "").removeprefix("精锐")
+            return stats.setdefault(info["char_id"], dict(char_id=info["char_id"], name=name, seen=0, grabbed=0))
+
+        for row in (report or {}).get("rows") or []:
+            shop = row.get("shop") or {}
+            for shelf in shop.get("shelves") or []:
+                if shelf.get("source") not in OFFER_SOURCES:
+                    continue
+                for good in shelf.get("goods") or []:
+                    e = entry(good.get("code"))
+                    if e:
+                        e["seen"] += 1
+            for action in shop.get("actions") or []:
+                if action.get("kind") == "buy":
+                    e = entry(action.get("code"))
+                    if e:
+                        e["grabbed"] += 1
+    out = [dict(e, grab_rate=round(min(e["grabbed"], e["seen"]) / e["seen"], 4)) for e in stats.values() if e["seen"]]
+    # Operators seen fewer than MIN_SEEN times go last so one-off offers do not top the list.
+    return sorted(out, key=lambda e: (e["seen"] < MIN_SEEN, -e["grab_rate"], -e["seen"], e["name"]))

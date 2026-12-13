@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from stronghold_stats.models import MatchRecord, RoundRecord
-from stronghold_stats.storage.capture_overview import capture_overview
+from stronghold_stats.storage.capture_overview import capture_overview, operator_grab_rates
 
 MIN_OPERATOR_PICKS = 3
 
@@ -1002,10 +1002,8 @@ class MatchDatabase:
                         "picks": 0,
                         "wins": 0,
                         "upgraded_picks": 0,
-                        "match_ids": set(),
                     },
                 )
-                obk["match_ids"].add(m.match_id)
                 if not obk["avatar_url"] and unit.get("avatar_url"):
                     obk["avatar_url"] = str(unit["avatar_url"])
                 obk["picks"] += 1
@@ -1118,25 +1116,14 @@ class MatchDatabase:
             )
         ]
 
-        # Pick rate: share of matches with a known final squad that fielded the operator.
-        squad_matches = sum(1 for m in filtered if m.final_squad)
-        operator_pick_rates = [
-            {
-                "char_id": b["char_id"],
-                "name": b["name"],
-                "avatar_url": b["avatar_url"],
-                "matches": len(b["match_ids"]),
-                "pick_rate": _rate(len(b["match_ids"]), squad_matches),
-                "win_rate": _rate(b["wins"], b["picks"]),
-            }
-            for b in sorted(
-                op_buckets.values(),
-                key=lambda x: (-len(x["match_ids"]), -x["wins"], x["name"]),
-            )
-        ]
-
         reports = self.network_reports({m.match_id for m in filtered})
-        capture = capture_overview((m.mode, reports[m.match_id]) for m in filtered if m.match_id in reports)
+        captured = [m for m in filtered if m.match_id in reports]
+        capture = capture_overview((m.mode, reports[m.match_id]) for m in captured)
+        operator_grabs = operator_grab_rates(reports[m.match_id] for m in captured)
+        for row in by_strategy:
+            row["capture"] = capture_overview(
+                (m.mode, reports[m.match_id]) for m in captured if (m.strategy or "未知") == row["strategy"]
+            )
 
         max_dist_round = max(round_dist_buckets.keys(), default=0)
         round_distribution = [
@@ -1280,8 +1267,7 @@ class MatchDatabase:
             "by_boss": by_boss,
             "top_operators": top_operators,
             "operator_winrates": operator_winrates,
-            "operator_pick_rates": operator_pick_rates,
-            "squad_matches": squad_matches,
+            "operator_grab_rates": operator_grabs,
             "capture": capture,
             "round_distribution": round_distribution,
             "tier_timing": tier_timing,
