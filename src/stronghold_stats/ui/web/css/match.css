@@ -1533,3 +1533,9 @@ td .dash { color: var(--muted); }
   background: var(--surface-2); border-left: 2px solid var(--accent); }
 .lineup-line > b { font-size: 13px; }
 .lineup-line small { padding-left: 10px; }
+
+/* 最终阵容：点 Boss 切换该回合的伤害 */
+.boss-pill.is-switch { cursor: pointer; transition: opacity var(--dur, .15s) var(--ease, ease), border-color var(--dur, .15s); }
+.boss-pill.is-switch:not(.is-active) { opacity: .5; }
+.boss-pill.is-switch:not(.is-active):hover { opacity: .8; }
+.boss-pill.is-active { border-color: var(--accent); }

@@ -389,6 +389,25 @@
       }));
   }
 
+  // Captured boss rounds, each with its own damage list (R14 and R15 are fought separately).
+  function damageByRound(match) {
+    const raw = (match && match.network && match.network.damage) || {};
+    return Object.keys(raw)
+      .map(Number)
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b)
+      .map((round) => ({
+        round,
+        rows: (raw[round].units || []).map((u) => ({
+          char_id: String(u.char_id || ""),
+          name: String(u.name || u.char_id || "未知"),
+          damage: Math.max(0, Number(u.damage || 0)),
+          dps: u.dps != null && Number.isFinite(Number(u.dps)) ? Number(u.dps) : null,
+        })),
+      }))
+      .filter((r) => r.rows.length);
+  }
+
   function shortNumber(v) {
     const n = Number(v) || 0;
     if (n >= 1e8) return `${(n / 1e8).toFixed(2)}<small>亿</small>`;
@@ -414,7 +433,7 @@
     });
   }
 
-  function renderFinalSquad(match) {
+  function renderFinalSquad(match, pickRound) {
     const sec = el("finalSquadSection");
     if (!sec) return;
     sec.classList.remove("hidden");
@@ -433,7 +452,10 @@
     const secretBoss = (match.secret_boss_name || "").trim();
 
     // Damage, matched to squad members by char_id; the rest is listed apart.
-    const damage = damageRows(match);
+    // Per boss round when the capture has it; the last boss round is shown first.
+    const rounds = damageByRound(match);
+    const current = rounds.find((r) => r.round === pickRound) || rounds[rounds.length - 1] || null;
+    const damage = current ? current.rows : damageRows(match);
     const totalDmg = damage.reduce((acc, r) => acc + r.damage, 0);
     const maxDmg = Math.max(1, ...damage.map((r) => r.damage));
     const byChar = new Map(damage.filter((r) => r.char_id).map((r) => [r.char_id, r]));
@@ -441,7 +463,10 @@
     const members = squad
       .filter((u) => u && typeof u === "object")
       .map((u) => {
-        const d = u.char_id && byChar.get(u.char_id);
+        // Some operators (e.g. 阿米娅) have a different char_id in the capture, so fall back to the name.
+        const d =
+          (u.char_id && byChar.get(u.char_id)) ||
+          damage.find((r) => !used.has(r) && r.name.replace(/^精锐/, "") === String(u.name || "").replace(/^精锐/, ""));
         if (d) used.add(d);
         return { u, d };
       });
@@ -452,7 +477,9 @@
     const headTags = [
       squad.length ? `<span class="tag">${squad.length} 名干员${upgradedCnt > 0 ? ` · ${upgradedCnt} 精锐` : ""}</span>` : "",
       !synced && squad.length ? '<span class="tag">取自最后一回合开战阵容</span>' : "",
-      totalDmg > 0 ? `<span class="tag ok">Boss 总伤害 ${Math.round(totalDmg).toLocaleString()}</span>` : "",
+      totalDmg > 0
+        ? `<span class="tag ok">${current ? `第 ${current.round} 回合伤害` : "Boss 总伤害"} ${Math.round(totalDmg).toLocaleString()}</span>`
+        : "",
     ].join("");
 
     const hasAny = Boolean(squad.length || finalCovs.length || nonStack.length || boss || secretBoss || damage.length);
@@ -542,11 +569,21 @@
               .join("")}
           </div>`
         : "";
+    // The first captured boss round belongs to the boss, the second to the secret boss.
+    const switchable = rounds.length > 1;
+    const pill = (name, tag, cls, idx) => {
+      const r = switchable ? rounds[idx] : null;
+      const attrs = r
+        ? ` data-dmg-round="${r.round}" role="button" tabindex="0" title="查看第 ${r.round} 回合伤害"`
+        : "";
+      const state = r ? ` is-switch${r === current ? " is-active" : ""}` : "";
+      return `<div class="boss-pill${cls} has-icon${state}"${attrs}>${gameIcon("boss", name, 40, { tooltip: false })}<span class="boss-pill-tag">${tag}</span><span>${escapeHtml(name)}</span></div>`;
+    };
     const bossHtml =
       boss || secretBoss
         ? `<div class="squad-boss-row">
-            ${boss ? `<div class="boss-pill has-icon">${gameIcon("boss", boss, 40, { tooltip: false })}<span class="boss-pill-tag">首领</span><span>${escapeHtml(boss)}</span></div>` : ""}
-            ${secretBoss ? `<div class="boss-pill secret has-icon">${gameIcon("boss", secretBoss, 40, { tooltip: false })}<span class="boss-pill-tag">隐藏首领</span><span>${escapeHtml(secretBoss)}</span></div>` : ""}
+            ${boss ? pill(boss, "首领", "", 0) : ""}
+            ${secretBoss ? pill(secretBoss, "隐藏首领", " secret", 1) : ""}
           </div>`
         : "";
     const subBar = covsHtml || bossHtml ? `<div class="squad-sub-bar">${covsHtml}${bossHtml}</div>` : "";
@@ -560,6 +597,12 @@
       ${extraHtml}
       ${subBar}
     `;
+    sec.onclick = switchable
+      ? (event) => {
+          const target = event.target.closest("[data-dmg-round]");
+          if (target) renderFinalSquad(match, Number(target.dataset.dmgRound));
+        }
+      : null;
   }
 
   function resolveTitleLabel(match) {
