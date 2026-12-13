@@ -66,14 +66,14 @@
       ? `${s.opening_tier}<i>→</i>${s.tier}` : s.tier ?? s.opening_tier;
     const tiles = [
       tile("开场资金", s.opening != null ? s.opening + "<em>G</em>" : null),
-      tile("开战余额", s.closing != null ? s.closing + "<em>G</em>" : null),
       tile("商店等级", tier != null ? tier + "<em>本</em>" : null, "is-tier"),
     ];
     if (!row.boss) {
-      tiles.push(tile("自己漏怪", row.leaked, row.leaked > 0 ? "is-leak" : ""));
-      if (coop) {
-        tiles.push(tile("帮队友兜怪", row.assist_kills, row.assist_kills > 0 ? "is-cover" : ""));
-        tiles.push(tile("队友救回", row.rescued, row.rescued > 0 ? "is-cover" : ""));
+      // Leaking and covering for the teammate are mutually exclusive in a round: show whichever happened.
+      if (coop && !(row.leaked > 0) && row.assist_kills > 0) {
+        tiles.push(tile("兜怪", row.assist_kills, "is-cover"));
+      } else {
+        tiles.push(tile("漏怪", row.leaked, row.leaked > 0 ? "is-leak" : ""));
       }
       tiles.push(tile("扣血", row.hp_cost, row.hp_cost > 0 ? "is-leak" : ""));
     }

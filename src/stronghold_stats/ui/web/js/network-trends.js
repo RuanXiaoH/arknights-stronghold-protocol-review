@@ -240,8 +240,8 @@
     // Only confirmed zero counts get a marker. Boss rounds and missing reports stay blank.
     const quiet = rows.flatMap((r,i) => !r.boss && r.leaked === 0 && (!coop || r.assist_kills === 0)
       ? [{coord:[i,0]}] : []);
-    const tracks = [bars("自己漏怪",c.leak,"leaked")];
-    if (coop) tracks.push(bars("帮队友兜怪",c.cover,"assist_kills"));
+    const tracks = [bars("漏怪",c.leak,"leaked")];
+    if (coop) tracks.push(bars("兜怪",c.cover,"assist_kills"));
     tracks[0].markPoint = {
       silent:true, symbol:"circle", symbolSize:11, label:{show:false},
       itemStyle:{color:"transparent",borderColor:c.text2,borderWidth:1.5},

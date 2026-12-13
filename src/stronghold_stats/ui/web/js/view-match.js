@@ -772,8 +772,8 @@
       const damage = damageRows(match).reduce((acc, r) => acc + r.damage, 0);
       const spent = match.skland_total_gold_spent ?? summary.spent;
       stats = [
-        metric("自己漏怪", leaks, COLORS.leak),
-        ...(match.mode === "coop" ? [metric("帮队友兜怪", assists, COLORS.cover)] : []),
+        metric("漏怪", leaks, COLORS.leak),
+        ...(match.mode === "coop" ? [metric("兜怪", assists, COLORS.cover)] : []),
         metric("整局消费 · G", spent, COLORS.gold),
         metric("最终商店等级", match.network.rows.at(-1)?.shop?.tier, COLORS.tier),
         metric("Boss 总伤害", damage > 0 ? shortNumber(damage) : null, COLORS.accent),
