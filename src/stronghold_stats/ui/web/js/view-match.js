@@ -811,7 +811,7 @@
         (name) => `
         <span class="icon-chip${banned ? " ban" : ""}${opts.iconsOnly ? " icon-only" : ""}">
           ${gameIcon(kind, name, size, { name, banned: false, active: true, tooltip: true })}
-          ${opts.iconsOnly ? "" : `<span class="icon-chip-name">${escapeHtml(name)}</span>`}
+          <span class="${opts.iconsOnly ? "icon-chip-cap" : "icon-chip-name"}">${escapeHtml(name)}</span>
         </span>`
       )
       .join("");

@@ -1424,7 +1424,9 @@ td .dash { color: var(--muted); }
 #matchConfig .config-row { grid-template-columns: auto 1fr; align-items: center; }
 #matchConfig .config-row dt { line-height: 1; white-space: nowrap; }
 #matchConfig .icon-chip-row { gap: 4px; }
-.icon-chip.icon-only { padding: 2px; }
+.icon-chip.icon-only { flex-direction: column; gap: 2px; padding: 3px 2px 2px; width: 48px; }
+.icon-chip-cap { font-size: 10px; line-height: 1.2; color: var(--text-2); max-width: 100%;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 
 /* ---------- 最终阵容：伤害条 ---------- */
 .squad-head-tags { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
