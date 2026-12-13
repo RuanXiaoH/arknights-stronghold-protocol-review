@@ -118,6 +118,7 @@ class MatchBuilder:
         self._help_finish: dict[int, HelpFinish] = {}
         self._alive: dict[int, bool] = {}
         self._options = {}
+        self._events = {}
         self._choices = {}
         self._extras = {}
         self._kills = set()
@@ -200,7 +201,21 @@ class MatchBuilder:
                 elif seat.hp_cost < MAX_HP_COST:
                     seat.leaked = seat.remaining = seat.hp_cost
         self._resolve_bounties()
+        self._record_events()
         return s
+
+    def _record_events(self):
+        """Special-prep choices of the local player, attached to the round they were offered."""
+        s = self.summary
+        for n, options in self._options.items():
+            if n not in s.economy:
+                continue
+            slot = self._choices.get((n, s.self_uid))
+            s.economy[n]["event"] = dict(
+                id=self._events.get(n, ""),
+                options=[options[k] for k in sorted(options)],
+                choice=options.get(slot) if slot is not None else None,
+            )
 
     def _resolve_bounties(self):
         s = self.summary
@@ -252,6 +267,7 @@ class MatchBuilder:
         self._round, self._phase = scene.round, scene.phase
         if scene.options:
             self._options[scene.round] = scene.options
+            self._events[scene.round] = scene.event
         if scene.phase == "self" and scene.extra_spawns:
             self._extras[scene.round] = scene.extra_spawns
         self.ledger.scene(scene, s.self_uid)

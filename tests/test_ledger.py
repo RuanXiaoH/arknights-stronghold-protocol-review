@@ -109,3 +109,37 @@ def test_recorded_ledgers(file, lengths):
         assert [n, *[row["battle_bonds"][k]["permanent"] for k in ("11", "13")]] == bonds[n-1]
     choices = [s for s in matches[0].economy[6]["shelves"] if s["source"] == "pick"]
     assert [g["code"] for s in choices for g in s["goods"] if g["selected"]] == [228, 152]
+
+
+def test_lineup_splits_board_bench_and_loose_equipment():
+    from stronghold_stats.net.ledger import lineup
+    snap = dict(
+        pieces={30: 168, 36: 116, 47: 240},
+        equipment={31: 319, 50: 388},
+        attachments={30: [31]},
+        positions={30: (4 << 16) | 7, 36: -2, 47: 0, 50: -1},
+    )
+    out = lineup(snap)
+    assert out["board"] == [dict(code=168, equipment=[319], row=4, col=7)]
+    assert out["bench"] == [dict(code=240, equipment=[], slot=0), dict(code=116, equipment=[], slot=2)]
+    assert out["spare"] == [dict(code=388, slot=1)]
+
+
+def test_recorded_lineups_and_events():
+    path = ROOT / "data/captures" / "20261210_041155.pcap"
+    if not path.exists():
+        pytest.skip("local recording unavailable")
+    (m,) = battles(path)
+    assert all("lineup" in row for row in m.economy.values())
+    assert [len(m.economy[n]["lineup"]["board"]) for n in (1, 3, 8, 14)] == [1, 4, 8, 8]
+    products = catalog_for(m)["products"]
+    boss = {products[u["code"]]: [products[e] for e in u["equipment"]]
+            for u in m.economy[14]["lineup"]["board"]}
+    assert boss["蓝毒"] == ["精锐灵巧涡轮手套", "驱逐者警棍"]
+    assert boss["精锐海沫"] == ["精锐乌萨斯呼吸器", "坚守盾牌"]
+    events = {n: (r["event"]["id"], r["event"]["choice"]) for n, r in m.economy.items() if "event" in r}
+    assert events == {3: ("enemy_initial_8_s", "enemyeffect_17_1"),
+                      9: ("bossInitial_6_s", "enemyeffect_5_1"),
+                      11: ("artifact_paid_4_s", "chess_item_4_12_e_a")}
+    names = catalog_for(m)["events"]
+    assert names["enemyeffect_17_1"] == "悬赏·特异I" and names["artifact_paid_4_s"] == "机密商店"

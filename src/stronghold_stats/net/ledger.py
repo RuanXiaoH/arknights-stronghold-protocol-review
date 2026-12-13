@@ -6,6 +6,29 @@ SHOP_MESSAGES = {("up", n) for n in (315, 317, 321, 323, 325, 339)} | {
 }
 
 
+def lineup(snap):
+    """Battle-start formation: board pieces with grid cells, bench, and loose equipment."""
+    equipment = snap.get("equipment", {})
+    attachments = snap.get("attachments", {})
+    positions = snap.get("positions", {})
+    attached = {e for items in attachments.values() for e in items}
+    board, bench = [], []
+    for instance, code in snap.get("pieces", {}).items():
+        unit = dict(code=code, equipment=[equipment[e] for e in attachments.get(instance, ())
+                                          if e in equipment])
+        position = positions.get(instance)
+        if position is not None and position > 0:
+            board.append(dict(unit, row=position >> 16, col=position & 0xFFFF))
+        else:
+            bench.append(dict(unit, slot=-position if position is not None else None))
+    spare = [dict(code=code, slot=-positions[e] if positions.get(e) is not None else None)
+             for e, code in equipment.items() if e not in attached]
+    board.sort(key=lambda u: (u["row"], u["col"]))
+    bench.sort(key=lambda u: (u["slot"] is None, u["slot"] or 0))
+    spare.sort(key=lambda u: (u["slot"] is None, u["slot"] or 0))
+    return dict(board=board, bench=bench, spare=spare)
+
+
 class Ledger:
     def __init__(self):
         self.rounds = {}
@@ -36,6 +59,11 @@ class Ledger:
             if snap["seat"] == uid and snap["number"] == n:
                 self.snapshot(snap, opening=scene.phase in ("prep", "special_prep"))
         row = self.rounds.get(n)
+        if row and scene.phase in ("self", "boss") and "lineup" not in row:
+            for snap in scene.preparations:
+                if snap["seat"] == uid and snap["number"] == n and "positions" in snap:
+                    row["lineup"] = lineup(snap)
+                    break
         if row and scene.phase in ("self", "boss") and row["closing"] is None:
             if self.last and not self.pending:
                 row["closing"] = self.last["gold"]

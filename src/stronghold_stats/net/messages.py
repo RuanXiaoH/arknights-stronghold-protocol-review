@@ -149,14 +149,27 @@ def read_bonds(r: Reader) -> dict:
 
 def _deployed_state(r: Reader) -> dict:
     pieces = {}
+    attachments = {}
     for _ in range(r.count()):  # pieces: instance, attachments, chess id + 3 bytes
         instance = r.i32()
-        r.ints()
+        attached = r.ints()
+        if attached:
+            attachments[instance] = attached
         pieces[instance] = r.read("HBBB")[0]
     equipment = dict(r.read("iH") for _ in range(r.count()))
     r.skip_list(6)  # equipment or traps
-    r.skip_list(10)  # positions
-    return dict(pieces=pieces, equipment=equipment, bonds=read_bonds(r))
+    positions = read_positions(r)
+    return dict(pieces=pieces, equipment=equipment, attachments=attachments,
+                positions=positions, bonds=read_bonds(r))
+
+
+def read_positions(r: Reader) -> dict:
+    """instance -> position; negative positions are off the board (bench)."""
+    out = {}
+    for _ in range(r.count()):
+        instance, position, _a, _b = r.read("iiBB")
+        out[instance] = position
+    return out
 
 
 def read_preparation(r: Reader) -> dict:
@@ -228,6 +241,7 @@ class Scene:
     preparations: list[dict] = field(default_factory=list)
     options: dict[int, str] = field(default_factory=dict)
     extra_spawns: dict[int, list[tuple[int, int]]] = field(default_factory=dict)
+    event: str = ""  # special-prep choice event id (e.g. enemy_initial_8_s)
 
     @property
     def phase(self) -> str:
@@ -248,6 +262,7 @@ def _scene_body(r: Reader, state: int, round_number: int) -> Scene:
         r.string()
         r.read("bBB")
     options = {}
+    event = ""
     option_count = r.count()
     for _ in range(option_count):  # special options
         for _ in range(r.count()):
@@ -256,7 +271,7 @@ def _scene_body(r: Reader, state: int, round_number: int) -> Scene:
             if option_count == 1:
                 options[slot] = key
         r.skip_list(2)
-        r.string()
+        event = r.string()
         r.take(10)
     preparations = [read_preparation(r) for _ in range(r.count())]
     for _ in range(r.count()):
@@ -304,7 +319,7 @@ def _scene_body(r: Reader, state: int, round_number: int) -> Scene:
                 defeated.append(boss_round)
     _special_effects(r)
     return Scene(state, round_number, players, spawns, escaped, last_hp_cost, record, defeated,
-                 preparations, options, extras)
+                 preparations, options, extras, event if option_count == 1 else "")
 
 
 def decode_scene(body: bytes) -> Scene:
