@@ -333,6 +333,7 @@
     const hasRounds = Array.isArray(match.rounds) && match.rounds.length > 0;
 
     renderNetworkReview(match.network);
+    window.SH.lineup.render(el("networkLineup"), match.network);
     window.SH.ledger.render(el("networkLedger"), match.network);
     const summary = window.SH.networkTrends.render(el("networkTrends"), match);
     renderHero(match, summary);
