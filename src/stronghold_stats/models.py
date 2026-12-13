@@ -16,6 +16,7 @@ class RoundRecord:
     leaked_count: int = 0
     covered_count: int = 0
     gold_start: int = 0
+    starting_gold: int = 0
     gold_base_earned: int = 0
     gold_extra_earned: int = 0
     gold_upgrade_spent: int = 0
@@ -66,6 +67,7 @@ class RoundRecord:
             "leaked_count": self.leaked_count,
             "covered_count": self.covered_count,
             "gold_start": self.gold_start,
+            "starting_gold": self.starting_gold or self.gold_base_earned,
             "gold_base_earned": self.gold_base_earned,
             "gold_extra_earned": self.gold_extra_earned,
             "gold_earned_total": self.gold_earned_total,
@@ -99,6 +101,7 @@ class RoundRecord:
             leaked_count=int(data.get("leaked_count", 0)),
             covered_count=int(data.get("covered_count", 0)),
             gold_start=int(data.get("gold_start", 0)),
+            starting_gold=int(data.get("starting_gold", data.get("gold_base_earned", 0))),
             gold_base_earned=int(data.get("gold_base_earned", 0)),
             gold_extra_earned=int(data.get("gold_extra_earned", 0)),
             gold_upgrade_spent=int(data.get("gold_upgrade_spent", 0)),
@@ -128,15 +131,27 @@ class MatchRecord:
     mode: str = "coop"
     difficulty: str = "常规模拟"
     strategy: str = ""
+    strategy_initiator: str = ""
+    duration_sec: int = 0
     can_carry_gold: bool = False
     opening_covenants: list[str] = field(default_factory=list)
     banned_operators: list[str] = field(default_factory=list)
+    banned_core_covenants: list[str] = field(default_factory=list)
+    banned_extra_covenants: list[str] = field(default_factory=list)
+    boss_name: str = ""
+    secret_boss_name: str = ""
+    skland_total_gold_spent: int | None = None
+    kill_count: int | None = None
+    normal_enemy_total: int | None = None
     result: str = "unknown"
     final_round: int = 0
     primary_covenant: str = ""
     skland_synced: bool = False
     final_covenants: dict[str, int] = field(default_factory=dict)
+    active_non_stack_covenants: list[str] = field(default_factory=list)
     final_squad: list[dict[str, Any]] = field(default_factory=list)
+    title_id: str = ""
+    damage_stats: list[dict[str, Any]] = field(default_factory=list)
     is_demo: bool = False
     rounds: list[RoundRecord] = field(default_factory=list)
 
@@ -199,6 +214,16 @@ class MatchRecord:
             "max_balance_discrepancy": max_discrepancy,
             "final_primary_stack": final_primary_stack,
             "round_count": len(ordered),
+            "banned_core_covenants": list(self.banned_core_covenants),
+            "banned_extra_covenants": list(self.banned_extra_covenants),
+            "boss_name": self.boss_name,
+            "secret_boss_name": self.secret_boss_name,
+            "skland_total_gold_spent": self.skland_total_gold_spent,
+            "kill_count": self.kill_count,
+            "normal_enemy_total": self.normal_enemy_total,
+            "duration_sec": self.duration_sec,
+            "strategy_initiator": self.strategy_initiator,
+            "active_non_stack_covenants": list(self.active_non_stack_covenants),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -210,15 +235,27 @@ class MatchRecord:
             "mode": self.mode,
             "difficulty": self.difficulty,
             "strategy": self.strategy,
+            "strategy_initiator": self.strategy_initiator,
+            "duration_sec": self.duration_sec,
             "can_carry_gold": self.can_carry_gold,
             "opening_covenants": list(self.opening_covenants),
             "banned_operators": list(self.banned_operators),
+            "banned_core_covenants": list(self.banned_core_covenants),
+            "banned_extra_covenants": list(self.banned_extra_covenants),
+            "boss_name": self.boss_name,
+            "secret_boss_name": self.secret_boss_name,
+            "skland_total_gold_spent": self.skland_total_gold_spent,
+            "kill_count": self.kill_count,
+            "normal_enemy_total": self.normal_enemy_total,
             "result": self.result,
             "final_round": self.final_round or (ordered[-1].round_num if ordered else 0),
             "primary_covenant": self.primary_covenant,
             "skland_synced": self.skland_synced,
             "final_covenants": dict(self.final_covenants),
+            "active_non_stack_covenants": list(self.active_non_stack_covenants),
             "final_squad": list(self.final_squad),
+            "title_id": self.title_id,
+            "damage_stats": [dict(d) for d in self.damage_stats],
             "is_demo": self.is_demo,
             "summary": self.compute_summary(),
             "rounds": [r.to_dict() for r in ordered],
@@ -234,9 +271,32 @@ class MatchRecord:
             mode=str(data.get("mode", "coop")),
             difficulty=str(data.get("difficulty", "常规模拟")),
             strategy=str(data.get("strategy", "")),
+            strategy_initiator=str(data.get("strategy_initiator", "")),
+            duration_sec=int(data.get("duration_sec", 0)),
             can_carry_gold=bool(data.get("can_carry_gold", False)),
             opening_covenants=[str(x) for x in (data.get("opening_covenants") or [])],
             banned_operators=[str(x) for x in (data.get("banned_operators") or [])],
+            banned_core_covenants=[
+                str(x) for x in (data.get("banned_core_covenants") or [])
+            ],
+            banned_extra_covenants=[
+                str(x) for x in (data.get("banned_extra_covenants") or [])
+            ],
+            boss_name=str(data.get("boss_name", "")),
+            secret_boss_name=str(data.get("secret_boss_name", "")),
+            skland_total_gold_spent=(
+                int(data["skland_total_gold_spent"])
+                if data.get("skland_total_gold_spent") is not None
+                else None
+            ),
+            kill_count=(
+                int(data["kill_count"]) if data.get("kill_count") is not None else None
+            ),
+            normal_enemy_total=(
+                int(data["normal_enemy_total"])
+                if data.get("normal_enemy_total") is not None
+                else None
+            ),
             result=str(data.get("result", "unknown")),
             final_round=int(data.get("final_round", 0)),
             primary_covenant=str(data.get("primary_covenant", "")),
@@ -244,7 +304,14 @@ class MatchRecord:
             final_covenants={
                 str(k): int(v) for k, v in (data.get("final_covenants") or {}).items()
             },
+            active_non_stack_covenants=[
+                str(x) for x in (data.get("active_non_stack_covenants") or [])
+            ],
             final_squad=list(data.get("final_squad") or []),
+            title_id=str(data.get("title_id") or ""),
+            damage_stats=[
+                dict(d) for d in (data.get("damage_stats") or []) if isinstance(d, dict)
+            ],
             is_demo=bool(data.get("is_demo", False)),
             rounds=rounds,
         )

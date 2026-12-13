@@ -3,37 +3,279 @@
 from __future__ import annotations
 
 import base64
+import os
+import threading
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
+from stronghold_stats.net import capture_status
+from stronghold_stats.net.recording import RecordingSession
+from stronghold_stats.net.review import import_capture
+from stronghold_stats.settings import load_settings, save_settings
+from stronghold_stats.skland import (
+    GarrisonResourceCatalog,
+    SklandClient,
+    SklandError,
+    load_credentials,
+    parse_skland_career,
+    save_credentials,
+    sync_records_to_db,
+)
 from stronghold_stats.storage import MatchDatabase
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
+def _mask_cred(cred: str) -> str:
+    clean = (cred or "").strip()
+    if not clean:
+        return ""
+    if len(clean) <= 8:
+        return "••••"
+    return f"{clean[:4]}••••{clean[-4:]}"
+
+
 class StatsApi:
     """Bridge methods exposed to the WebView2 frontend via window.pywebview.api."""
 
-    def __init__(self, db: MatchDatabase) -> None:
+    def __init__(
+        self,
+        db: MatchDatabase,
+        *,
+        auth_file: Path | None = None,
+        cache_file: Path | None = None,
+        settings_file: Path | None = None,
+    ) -> None:
         self.db = db
+        self._recording = RecordingSession(db.db_path.parent / "captures")
+        self._capture_lock = threading.RLock()
+        self.auth_file = (
+            Path(auth_file) if auth_file is not None else (db.db_path.parent / "skland_auth.json")
+        )
+        self.cache_file = (
+            Path(cache_file)
+            if cache_file is not None
+            else (db.db_path.parent / "skland_resource_cache.json")
+        )
+        self.settings_file = (
+            Path(settings_file)
+            if settings_file is not None
+            else (db.db_path.parent / "app_settings.json")
+        )
 
     def list_matches(
         self,
         strategy: str = "",
         mode: str = "",
         include_demo: bool = True,
+        difficulty: str = "",
+        result: str = "",
+        has_rounds_only: bool = False,
     ) -> list[dict[str, Any]]:
         return self.db.list_matches(
             include_demo=bool(include_demo),
-            strategy=strategy.strip() or None,
-            mode=mode.strip() or None,
+            strategy=str(strategy or "").strip() or None,
+            mode=str(mode or "").strip() or None,
+            difficulty=str(difficulty or "").strip() or None,
+            result=str(result or "").strip() or None,
+            has_rounds_only=bool(has_rounds_only),
         )
+
+    def get_career(self, season_id: str = "") -> dict[str, Any] | None:
+        career = self.db.get_career(season_id=str(season_id or "").strip())
+        if career is None:
+            return None
+        return {k: v for k, v in career.items() if k != "raw"}
+
+    def get_overview_stats(
+        self,
+        mode: str = "",
+        difficulty: str = "",
+        strategy: str = "",
+        include_demo: bool = False,
+    ) -> dict[str, Any]:
+        stats = self.db.compute_overview_stats(
+            include_demo=bool(include_demo),
+            mode=str(mode or "").strip() or None,
+            difficulty=str(difficulty or "").strip() or None,
+            strategy=str(strategy or "").strip() or None,
+        )
+        stats["career"] = self.get_career()
+        return stats
+
+    def get_settings(self) -> dict[str, Any]:
+        return load_settings(self.settings_file)
+
+    def update_settings(self, patch: dict[str, Any] | None = None) -> dict[str, Any]:
+        with self._capture_lock:
+            settings = save_settings(self.settings_file, patch)
+            if not settings["network_capture_enabled"]:
+                self._stop_recording()
+            return settings
+
+    def _stop_recording(self):
+        with self._capture_lock:
+            path = self._recording.stop()
+            return import_capture(self.db, path) if path else []
+
+    def network_action(self, action: str, name: str = "") -> dict:
+        with self._capture_lock:
+            session = self._recording
+            if action == "start":
+                if not self.get_settings()["network_capture_enabled"]:
+                    raise ValueError("请先开启网络抓包")
+                session.start()
+                return {"ids": []}
+            if action == "stop":
+                return {"ids": self._stop_recording()}
+            if action == "import" and not session.current:
+                for path in session.directory.glob("*.pcap"):
+                    if path.name == name and path.resolve().parent == session.directory.resolve():
+                        return {"ids": import_capture(self.db, path)}
+            raise ValueError("请先停止录制并选择本地抓包文件")
+
+    def get_network_capture_status(self) -> dict[str, Any]:
+        status = capture_status()
+        status["enabled"] = bool(load_settings(self.settings_file).get("network_capture_enabled"))
+        with self._capture_lock:
+            session = self._recording
+            status["recording"] = bool(session.current)
+            status["packets"] = session.current[1].writer.packets if session.current else 0
+            status["warning"] = session.warning
+            status["files"] = sorted((p.name for p in session.directory.glob("*.pcap")), reverse=True)
+        return status
+
+    def get_skland_status(self) -> dict[str, Any]:
+        saved = load_credentials(self.auth_file)
+        env_cred = (os.environ.get("SKLAND_CRED") or "").strip()
+        file_cred = str(saved.get("cred") or "").strip()
+        active_cred = env_cred or file_cred
+        source = "env" if env_cred else ("file" if file_cred else "none")
+        career = self.db.get_career()
+        return {
+            "configured": bool(active_cred),
+            "source": source,
+            "has_file_cred": bool(file_cred),
+            "cred_masked": _mask_cred(active_cred),
+            "uid": str(saved.get("uid") or ""),
+            "nick_name": str(saved.get("nick_name") or (career.get("player_name") if career else "") or ""),
+            "channel_name": str(saved.get("channel_name") or ""),
+            "career_updated_at": str(career.get("updated_at") or "") if career else "",
+        }
+
+    def save_skland_credentials(self, cred: str) -> dict[str, Any]:
+        clean = str(cred or "").strip()
+        if not clean:
+            return {"ok": False, "error": "请输入有效的森空岛 cred 凭证"}
+        try:
+            client = SklandClient(clean)
+            binding = client.get_arknights_binding()
+            save_credentials(
+                self.auth_file,
+                cred=clean,
+                uid=str(binding.get("uid") or ""),
+                nick_name=str(binding.get("nick_name") or ""),
+                channel_name=str(binding.get("channel_name") or ""),
+                channel_master_id=str(binding.get("channel_master_id") or "1"),
+            )
+            return {
+                "ok": True,
+                "binding": {
+                    "uid": str(binding.get("uid") or ""),
+                    "nick_name": str(binding.get("nick_name") or ""),
+                    "channel_name": str(binding.get("channel_name") or ""),
+                },
+                "status": self.get_skland_status(),
+            }
+        except (SklandError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def clear_skland_credentials(self) -> dict[str, Any]:
+        try:
+            if self.auth_file.is_file():
+                self.auth_file.unlink()
+            return {"ok": True, "status": self.get_skland_status()}
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def sync_skland(self, season_id: str = "") -> dict[str, Any]:
+        saved = load_credentials(self.auth_file)
+        cred = (os.environ.get("SKLAND_CRED") or saved.get("cred") or "").strip()
+        if not cred:
+            return {
+                "ok": False,
+                "error": "未配置森空岛凭据，请在「设置」页填入 cred 并验证保存",
+            }
+
+        target_season = str(season_id or "").strip()
+        try:
+            client = SklandClient(
+                cred,
+                uid=str(saved.get("uid") or ""),
+                channel_master_id=str(saved.get("channel_master_id") or "1"),
+                device_id=str(saved.get("device_id") or ""),
+            )
+            client.get_arknights_binding()
+            resource_data = client.get_garrison_resource(season_id=target_season)
+            catalog = GarrisonResourceCatalog.from_api_data(resource_data)
+            catalog.save_cache(self.cache_file)
+            if not target_season:
+                target_season = catalog.default_season_id
+
+            history_data = client.get_garrison_history(season_id=target_season)
+            raw_records = history_data.get("records") if isinstance(history_data, dict) else []
+            records = [r for r in (raw_records or []) if isinstance(r, dict)]
+
+            career_updated = False
+            try:
+                career_data = client.get_garrison_career(season_id=target_season)
+                if isinstance(career_data, dict) and career_data.get("career"):
+                    career_summary = parse_skland_career(
+                        career_data, catalog, season_id=target_season
+                    )
+                    self.db.save_career(career_summary)
+                    career_updated = True
+            except SklandError:
+                pass
+
+            res = sync_records_to_db(records, catalog, self.db, season_id=target_season)
+            return {
+                "ok": True,
+                "season_id": res["season_id"],
+                "total_records": res["total_records"],
+                "merged_local": res["merged_local"],
+                "standalone_saved": res["standalone_saved"],
+                "career_updated": career_updated,
+                "career": self.get_career(res["season_id"]),
+            }
+        except (SklandError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def _get_title_name_map(self) -> dict[str, str]:
+        career = self.db.get_career()
+        if not career:
+            return {}
+        title_map: dict[str, str] = {}
+        for group_key in ("normal_titles", "special_titles"):
+            for entry in career.get(group_key) or []:
+                if not isinstance(entry, dict):
+                    continue
+                tid = str(entry.get("id") or "").strip()
+                tname = str(entry.get("name") or "").strip()
+                if tid and tname:
+                    title_map[tid] = tname
+        return title_map
 
     def get_match_detail(self, match_id: str) -> dict[str, Any] | None:
         match = self.db.get_match(str(match_id))
         if match is None:
             return None
-        return match.to_dict()
+        detail = match.to_dict()
+        detail["network"] = self.db.network_report(match.match_id)
+        title_map = self._get_title_name_map()
+        detail["title_name"] = title_map.get(match.title_id, "") if match.title_id else ""
+        return detail
 
     def get_snapshot_data_url(self, match_id: str, round_num: int) -> str | None:
         match = self.db.get_match(str(match_id))
@@ -69,6 +311,7 @@ def launch_window(
     db_path: Path,
     snapshots_dir: Path,
     demo: bool = False,
+    initial_match_id: str = "",
 ) -> None:
     """Open the standalone post-match review window using Windows WebView2."""
     import webview
@@ -83,13 +326,20 @@ def launch_window(
     if not index_html.is_file():
         raise FileNotFoundError(f"Frontend entry not found: {index_html}")
 
+    url = index_html.as_uri()
+    if initial_match_id:
+        url = f"{url}#/matches/{quote(str(initial_match_id), safe='')}"
+
     webview.create_window(
         title="卫戍协议 · 赛后复盘统计",
-        url=index_html.as_uri(),
+        url=url,
         js_api=api,
         width=1380,
         height=860,
         min_size=(1080, 700),
         background_color="#0b0f15",
     )
-    webview.start(gui="edgechromium")
+    try:
+        webview.start(gui="edgechromium")
+    finally:
+        api._stop_recording()

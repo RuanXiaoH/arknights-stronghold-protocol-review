@@ -9,6 +9,7 @@ from stronghold_stats.capture import (
     WindowInfo,
     analyze_frame,
     find_arknights_windows,
+    frame_diff_score,
     save_raw_png,
     save_snapshot_webp,
 )
@@ -16,7 +17,8 @@ from stronghold_stats.capture import (
 
 def test_find_arknights_windows_matching():
     windows = [
-        WindowInfo(hwnd=100, title="Visual Studio Code", class_name="Chrome_WidgetWin_1"),
+        WindowInfo(hwnd=100, title="arknights - Cursor", class_name="Chrome_WidgetWin_1"),
+        WindowInfo(hwnd=150, title="Arknights 卫戍协议辅助工具调研 - ar...", class_name="Chrome_WidgetWin_1"),
         WindowInfo(hwnd=200, title="明日方舟", class_name="UnityWndClass"),
         WindowInfo(hwnd=300, title="Arknights - Dev", class_name="UnityWndClass"),
     ]
@@ -25,6 +27,22 @@ def test_find_arknights_windows_matching():
 
     filtered = find_arknights_windows(windows=windows, title_filter="明日方舟")
     assert [w.hwnd for w in filtered] == [200]
+
+
+def test_find_arknights_windows_ignores_ide_and_browser_only():
+    ide_only = [
+        WindowInfo(hwnd=100, title="arknights - Cursor", class_name="Chrome_WidgetWin_1"),
+        WindowInfo(hwnd=150, title="Arknights", class_name="Chrome_WidgetWin_1"),
+    ]
+    assert find_arknights_windows(windows=ide_only) == []
+
+
+def test_frame_diff_score():
+    a = np.full((720, 1280, 3), 40, dtype=np.uint8)
+    b = np.full((720, 1280, 3), 40, dtype=np.uint8)
+    c = np.full((720, 1280, 3), 90, dtype=np.uint8)
+    assert frame_diff_score(a, b) == 0.0
+    assert frame_diff_score(a, c) > 40.0
 
 
 def test_analyze_frame_black_vs_normal():

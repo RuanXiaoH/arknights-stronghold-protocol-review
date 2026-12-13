@@ -9,6 +9,8 @@ from typing import Any
 
 from stronghold_stats.models import MatchRecord, RoundRecord
 
+MIN_OPERATOR_PICKS = 3
+
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
 
@@ -19,16 +21,52 @@ CREATE TABLE IF NOT EXISTS matches (
     mode TEXT NOT NULL DEFAULT 'coop',
     difficulty TEXT NOT NULL DEFAULT '常规模拟',
     strategy TEXT NOT NULL DEFAULT '',
+    strategy_initiator TEXT NOT NULL DEFAULT '',
+    duration_sec INTEGER NOT NULL DEFAULT 0,
     can_carry_gold INTEGER NOT NULL DEFAULT 0,
     opening_covenants_json TEXT NOT NULL DEFAULT '[]',
     banned_operators_json TEXT NOT NULL DEFAULT '[]',
+    banned_core_covenants_json TEXT NOT NULL DEFAULT '[]',
+    banned_extra_covenants_json TEXT NOT NULL DEFAULT '[]',
+    boss_name TEXT NOT NULL DEFAULT '',
+    secret_boss_name TEXT NOT NULL DEFAULT '',
+    skland_total_gold_spent INTEGER,
+    kill_count INTEGER,
+    normal_enemy_total INTEGER,
     result TEXT NOT NULL DEFAULT 'unknown',
     final_round INTEGER NOT NULL DEFAULT 0,
     primary_covenant TEXT NOT NULL DEFAULT '',
     skland_synced INTEGER NOT NULL DEFAULT 0,
     final_covenants_json TEXT NOT NULL DEFAULT '{}',
+    active_non_stack_covenants_json TEXT NOT NULL DEFAULT '[]',
     final_squad_json TEXT NOT NULL DEFAULT '[]',
+    title_id TEXT NOT NULL DEFAULT '',
+    damage_stats_json TEXT NOT NULL DEFAULT '[]',
     is_demo INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS skland_career (
+    season_id TEXT PRIMARY KEY,
+    updated_at TEXT NOT NULL,
+    player_name TEXT NOT NULL DEFAULT '',
+    player_level INTEGER NOT NULL DEFAULT 0,
+    avatar_url TEXT NOT NULL DEFAULT '',
+    max_mode TEXT NOT NULL DEFAULT '',
+    total_trophy INTEGER NOT NULL DEFAULT 0,
+    total_be_like INTEGER NOT NULL DEFAULT 0,
+    multi_total INTEGER NOT NULL DEFAULT 0,
+    multi_win INTEGER NOT NULL DEFAULT 0,
+    multi_hard_win INTEGER NOT NULL DEFAULT 0,
+    single_total INTEGER NOT NULL DEFAULT 0,
+    single_win INTEGER NOT NULL DEFAULT 0,
+    single_hard_win INTEGER NOT NULL DEFAULT 0,
+    top_bonds_json TEXT NOT NULL DEFAULT '[]',
+    top_strategies_json TEXT NOT NULL DEFAULT '[]',
+    band_badges_json TEXT NOT NULL DEFAULT '[]',
+    title_type_cnt_json TEXT NOT NULL DEFAULT '{}',
+    normal_titles_json TEXT NOT NULL DEFAULT '[]',
+    special_titles_json TEXT NOT NULL DEFAULT '[]',
+    raw_json TEXT NOT NULL DEFAULT '{}'
 );
 
 CREATE TABLE IF NOT EXISTS rounds (
@@ -39,6 +77,7 @@ CREATE TABLE IF NOT EXISTS rounds (
     leaked_count INTEGER NOT NULL DEFAULT 0,
     covered_count INTEGER NOT NULL DEFAULT 0,
     gold_start INTEGER NOT NULL DEFAULT 0,
+    starting_gold INTEGER NOT NULL DEFAULT 0,
     gold_base_earned INTEGER NOT NULL DEFAULT 0,
     gold_extra_earned INTEGER NOT NULL DEFAULT 0,
     gold_upgrade_spent INTEGER NOT NULL DEFAULT 0,
@@ -213,6 +252,57 @@ class MatchDatabase:
         self.snapshots_dir.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            self._migrate_schema(conn)
+
+    @staticmethod
+    def _migrate_schema(conn: sqlite3.Connection) -> None:
+        match_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(matches)").fetchall()
+        }
+        match_additions = [
+            ("network_report", "TEXT"),
+            ("strategy_initiator", "TEXT NOT NULL DEFAULT ''"),
+            ("duration_sec", "INTEGER NOT NULL DEFAULT 0"),
+            ("banned_core_covenants_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("banned_extra_covenants_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("boss_name", "TEXT NOT NULL DEFAULT ''"),
+            ("secret_boss_name", "TEXT NOT NULL DEFAULT ''"),
+            ("skland_total_gold_spent", "INTEGER"),
+            ("kill_count", "INTEGER"),
+            ("normal_enemy_total", "INTEGER"),
+            ("active_non_stack_covenants_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("title_id", "TEXT NOT NULL DEFAULT ''"),
+            ("damage_stats_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ]
+        for col, ddl in match_additions:
+            if col not in match_cols:
+                conn.execute(f"ALTER TABLE matches ADD COLUMN {col} {ddl}")
+
+        round_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(rounds)").fetchall()
+        }
+        if "starting_gold" not in round_cols:
+            conn.execute(
+                "ALTER TABLE rounds ADD COLUMN starting_gold INTEGER NOT NULL DEFAULT 0"
+            )
+
+    def save_network_report(self, match: MatchRecord, report: dict) -> None:
+        with self._connect() as conn:
+            conn.execute("""
+                INSERT INTO matches (match_id, started_at, ended_at, mode, difficulty,
+                                     duration_sec, final_round, result, network_report)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(match_id) DO UPDATE SET network_report=excluded.network_report
+            """, (match.match_id, match.started_at, match.ended_at, match.mode, match.difficulty,
+                  match.duration_sec, match.final_round, match.result, json.dumps(report)))
+
+    def network_report(self, match_id: str):
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM matches WHERE match_id=?", (match_id,)).fetchone()
+        raw = dict(row).get("network_report") if row else None
+        return json.loads(raw) if raw else None
 
     def save_match(self, match: MatchRecord) -> None:
         ordered = sorted(match.rounds, key=lambda r: r.round_num)
@@ -222,25 +312,42 @@ class MatchDatabase:
                 """
                 INSERT INTO matches (
                     match_id, started_at, ended_at, mode, difficulty, strategy,
+                    strategy_initiator, duration_sec,
                     can_carry_gold, opening_covenants_json, banned_operators_json,
+                    banned_core_covenants_json, banned_extra_covenants_json,
+                    boss_name, secret_boss_name, skland_total_gold_spent, kill_count,
+                    normal_enemy_total,
                     result, final_round, primary_covenant, skland_synced,
-                    final_covenants_json, final_squad_json, is_demo
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    final_covenants_json, active_non_stack_covenants_json,
+                    final_squad_json, title_id, damage_stats_json, is_demo
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(match_id) DO UPDATE SET
                     started_at=excluded.started_at,
                     ended_at=excluded.ended_at,
                     mode=excluded.mode,
                     difficulty=excluded.difficulty,
                     strategy=excluded.strategy,
+                    strategy_initiator=excluded.strategy_initiator,
+                    duration_sec=excluded.duration_sec,
                     can_carry_gold=excluded.can_carry_gold,
                     opening_covenants_json=excluded.opening_covenants_json,
                     banned_operators_json=excluded.banned_operators_json,
+                    banned_core_covenants_json=excluded.banned_core_covenants_json,
+                    banned_extra_covenants_json=excluded.banned_extra_covenants_json,
+                    boss_name=excluded.boss_name,
+                    secret_boss_name=excluded.secret_boss_name,
+                    skland_total_gold_spent=excluded.skland_total_gold_spent,
+                    kill_count=excluded.kill_count,
+                    normal_enemy_total=excluded.normal_enemy_total,
                     result=excluded.result,
                     final_round=excluded.final_round,
                     primary_covenant=excluded.primary_covenant,
                     skland_synced=excluded.skland_synced,
                     final_covenants_json=excluded.final_covenants_json,
+                    active_non_stack_covenants_json=excluded.active_non_stack_covenants_json,
                     final_squad_json=excluded.final_squad_json,
+                    title_id=excluded.title_id,
+                    damage_stats_json=excluded.damage_stats_json,
                     is_demo=excluded.is_demo
                 """,
                 (
@@ -250,15 +357,27 @@ class MatchDatabase:
                     match.mode,
                     match.difficulty,
                     match.strategy,
+                    match.strategy_initiator,
+                    int(match.duration_sec or 0),
                     int(match.can_carry_gold),
                     json.dumps(match.opening_covenants, ensure_ascii=False),
                     json.dumps(match.banned_operators, ensure_ascii=False),
+                    json.dumps(match.banned_core_covenants, ensure_ascii=False),
+                    json.dumps(match.banned_extra_covenants, ensure_ascii=False),
+                    match.boss_name,
+                    match.secret_boss_name,
+                    match.skland_total_gold_spent,
+                    match.kill_count,
+                    match.normal_enemy_total,
                     match.result,
                     final_round,
                     match.primary_covenant,
                     int(match.skland_synced),
                     json.dumps(match.final_covenants, ensure_ascii=False),
+                    json.dumps(match.active_non_stack_covenants, ensure_ascii=False),
                     json.dumps(match.final_squad, ensure_ascii=False),
+                    str(match.title_id or ""),
+                    json.dumps(match.damage_stats, ensure_ascii=False),
                     int(match.is_demo),
                 ),
             )
@@ -267,14 +386,14 @@ class MatchDatabase:
                 """
                 INSERT INTO rounds (
                     match_id, round_num, shop_tier, upgraded_to_tier,
-                    leaked_count, covered_count, gold_start,
+                    leaked_count, covered_count, gold_start, starting_gold,
                     gold_base_earned, gold_extra_earned,
                     gold_upgrade_spent, gold_refresh_spent,
                     gold_operator_spent, gold_equipment_spent, gold_other_purchase_spent,
                     gold_wasted, gold_carry_over,
                     refresh_count, free_refresh_count, paid_refresh_count,
                     covenant_stacks_json, snapshot_path
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -285,6 +404,7 @@ class MatchDatabase:
                         r.leaked_count,
                         r.covered_count,
                         r.gold_start,
+                        r.starting_gold or r.gold_base_earned,
                         r.gold_base_earned,
                         r.gold_extra_earned,
                         r.gold_upgrade_spent,
@@ -315,6 +435,7 @@ class MatchDatabase:
                 leaked_count=r["leaked_count"],
                 covered_count=r["covered_count"],
                 gold_start=r["gold_start"],
+                starting_gold=r["starting_gold"],
                 gold_base_earned=r["gold_base_earned"],
                 gold_extra_earned=r["gold_extra_earned"],
                 gold_upgrade_spent=r["gold_upgrade_spent"],
@@ -332,6 +453,7 @@ class MatchDatabase:
             )
             for r in round_rows
         ]
+        row_keys = set(row.keys())
         return MatchRecord(
             match_id=row["match_id"],
             started_at=row["started_at"],
@@ -339,18 +461,148 @@ class MatchDatabase:
             mode=row["mode"],
             difficulty=row["difficulty"],
             strategy=row["strategy"],
+            strategy_initiator=row["strategy_initiator"] or "",
+            duration_sec=int(row["duration_sec"] or 0),
             can_carry_gold=bool(row["can_carry_gold"]),
             opening_covenants=json.loads(row["opening_covenants_json"] or "[]"),
             banned_operators=json.loads(row["banned_operators_json"] or "[]"),
+            banned_core_covenants=json.loads(
+                row["banned_core_covenants_json"] or "[]"
+            ),
+            banned_extra_covenants=json.loads(
+                row["banned_extra_covenants_json"] or "[]"
+            ),
+            boss_name=row["boss_name"] or "",
+            secret_boss_name=row["secret_boss_name"] or "",
+            skland_total_gold_spent=row["skland_total_gold_spent"],
+            kill_count=row["kill_count"],
+            normal_enemy_total=(
+                row["normal_enemy_total"] if "normal_enemy_total" in row_keys else None
+            ),
             result=row["result"],
             final_round=row["final_round"],
             primary_covenant=row["primary_covenant"],
             skland_synced=bool(row["skland_synced"]),
             final_covenants=json.loads(row["final_covenants_json"] or "{}"),
+            active_non_stack_covenants=json.loads(
+                row["active_non_stack_covenants_json"] or "[]"
+            ),
             final_squad=json.loads(row["final_squad_json"] or "[]"),
+            title_id=(row["title_id"] or "") if "title_id" in row_keys else "",
+            damage_stats=(
+                json.loads(row["damage_stats_json"] or "[]")
+                if "damage_stats_json" in row_keys
+                else []
+            ),
             is_demo=bool(row["is_demo"]),
             rounds=rounds,
         )
+
+    def save_career(self, career: dict[str, Any]) -> None:
+        """Upsert a Skland season career overview snapshot."""
+        season_id = str(career.get("season_id") or "default").strip() or "default"
+        updated_at = str(career.get("updated_at") or "")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO skland_career (
+                    season_id, updated_at, player_name, player_level, avatar_url,
+                    max_mode, total_trophy, total_be_like,
+                    multi_total, multi_win, multi_hard_win,
+                    single_total, single_win, single_hard_win,
+                    top_bonds_json, top_strategies_json, band_badges_json,
+                    title_type_cnt_json, normal_titles_json, special_titles_json,
+                    raw_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(season_id) DO UPDATE SET
+                    updated_at=excluded.updated_at,
+                    player_name=excluded.player_name,
+                    player_level=excluded.player_level,
+                    avatar_url=excluded.avatar_url,
+                    max_mode=excluded.max_mode,
+                    total_trophy=excluded.total_trophy,
+                    total_be_like=excluded.total_be_like,
+                    multi_total=excluded.multi_total,
+                    multi_win=excluded.multi_win,
+                    multi_hard_win=excluded.multi_hard_win,
+                    single_total=excluded.single_total,
+                    single_win=excluded.single_win,
+                    single_hard_win=excluded.single_hard_win,
+                    top_bonds_json=excluded.top_bonds_json,
+                    top_strategies_json=excluded.top_strategies_json,
+                    band_badges_json=excluded.band_badges_json,
+                    title_type_cnt_json=excluded.title_type_cnt_json,
+                    normal_titles_json=excluded.normal_titles_json,
+                    special_titles_json=excluded.special_titles_json,
+                    raw_json=excluded.raw_json
+                """,
+                (
+                    season_id,
+                    updated_at,
+                    str(career.get("player_name") or ""),
+                    int(career.get("player_level") or 0),
+                    str(career.get("avatar_url") or ""),
+                    str(career.get("max_mode") or ""),
+                    int(career.get("total_trophy") or 0),
+                    int(career.get("total_be_like") or 0),
+                    int(career.get("multi_total") or 0),
+                    int(career.get("multi_win") or 0),
+                    int(career.get("multi_hard_win") or 0),
+                    int(career.get("single_total") or 0),
+                    int(career.get("single_win") or 0),
+                    int(career.get("single_hard_win") or 0),
+                    json.dumps(career.get("top_bonds") or [], ensure_ascii=False),
+                    json.dumps(career.get("top_strategies") or [], ensure_ascii=False),
+                    json.dumps(career.get("band_badges") or [], ensure_ascii=False),
+                    json.dumps(career.get("title_type_cnt") or {}, ensure_ascii=False),
+                    json.dumps(career.get("normal_titles") or [], ensure_ascii=False),
+                    json.dumps(career.get("special_titles") or [], ensure_ascii=False),
+                    json.dumps(career.get("raw") or {}, ensure_ascii=False),
+                ),
+            )
+
+    def get_career(self, season_id: str = "") -> dict[str, Any] | None:
+        """Fetch a saved Skland career snapshot (latest updated if season_id is empty)."""
+        with self._connect() as conn:
+            if season_id:
+                row = conn.execute(
+                    "SELECT * FROM skland_career WHERE season_id = ?", (season_id,)
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT * FROM skland_career ORDER BY updated_at DESC LIMIT 1"
+                ).fetchone()
+        if row is None:
+            return None
+        multi_total = int(row["multi_total"] or 0)
+        multi_win = int(row["multi_win"] or 0)
+        single_total = int(row["single_total"] or 0)
+        single_win = int(row["single_win"] or 0)
+        return {
+            "season_id": row["season_id"],
+            "updated_at": row["updated_at"],
+            "player_name": row["player_name"],
+            "player_level": int(row["player_level"] or 0),
+            "avatar_url": row["avatar_url"],
+            "max_mode": row["max_mode"],
+            "total_trophy": int(row["total_trophy"] or 0),
+            "total_be_like": int(row["total_be_like"] or 0),
+            "multi_total": multi_total,
+            "multi_win": multi_win,
+            "multi_hard_win": int(row["multi_hard_win"] or 0),
+            "multi_win_rate": round(multi_win / multi_total, 4) if multi_total else 0.0,
+            "single_total": single_total,
+            "single_win": single_win,
+            "single_hard_win": int(row["single_hard_win"] or 0),
+            "single_win_rate": round(single_win / single_total, 4) if single_total else 0.0,
+            "top_bonds": json.loads(row["top_bonds_json"] or "[]"),
+            "top_strategies": json.loads(row["top_strategies_json"] or "[]"),
+            "band_badges": json.loads(row["band_badges_json"] or "[]"),
+            "title_type_cnt": json.loads(row["title_type_cnt_json"] or "{}"),
+            "normal_titles": json.loads(row["normal_titles_json"] or "[]"),
+            "special_titles": json.loads(row["special_titles_json"] or "[]"),
+            "raw": json.loads(row["raw_json"] or "{}"),
+        }
 
     def get_match(self, match_id: str) -> MatchRecord | None:
         with self._connect() as conn:
@@ -365,34 +617,81 @@ class MatchDatabase:
             ).fetchall()
             return self._row_to_match(row, round_rows)
 
-    def list_matches(
+    def _load_matches_bulk(
         self,
+        *,
         include_demo: bool = True,
         strategy: str | None = None,
         mode: str | None = None,
-    ) -> list[dict[str, Any]]:
+        difficulty: str | None = None,
+        result: str | None = None,
+    ) -> list[MatchRecord]:
+        """Load matching MatchRecord rows + rounds in one connection (2 queries)."""
         clauses: list[str] = []
         params: list[Any] = []
         if not include_demo:
             clauses.append("is_demo = 0")
         if strategy:
-            clauses.append("strategy LIKE ?")
-            params.append(f"%{strategy}%")
+            clauses.append("(strategy LIKE ? OR strategy_initiator LIKE ?)")
+            like_val = f"%{strategy}%"
+            params.extend([like_val, like_val])
         if mode in ("coop", "solo"):
             clauses.append("mode = ?")
             params.append(mode)
+        if difficulty:
+            clauses.append("difficulty = ?")
+            params.append(difficulty)
+        if result in ("win", "loss", "unknown"):
+            clauses.append("result = ?")
+            params.append(result)
 
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._connect() as conn:
-            rows = conn.execute(
-                f"SELECT match_id FROM matches {where} ORDER BY started_at DESC",
+            match_rows = conn.execute(
+                f"SELECT * FROM matches {where} ORDER BY started_at DESC",
                 params,
             ).fetchall()
+            if not match_rows:
+                return []
+            match_ids = [r["match_id"] for r in match_rows]
+            placeholders = ",".join("?" for _ in match_ids)
+            round_rows = conn.execute(
+                f"SELECT * FROM rounds WHERE match_id IN ({placeholders}) ORDER BY round_num ASC",
+                match_ids,
+            ).fetchall()
 
+        rounds_by_match: dict[str, list[sqlite3.Row]] = {}
+        for rrow in round_rows:
+            rounds_by_match.setdefault(rrow["match_id"], []).append(rrow)
+
+        return [
+            self._row_to_match(mrow, rounds_by_match.get(mrow["match_id"], []))
+            for mrow in match_rows
+        ]
+
+    def list_matches(
+        self,
+        include_demo: bool = True,
+        strategy: str | None = None,
+        mode: str | None = None,
+        difficulty: str | None = None,
+        result: str | None = None,
+        has_rounds_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        matches = self._load_matches_bulk(
+            include_demo=include_demo,
+            strategy=strategy,
+            mode=mode,
+            difficulty=difficulty,
+            result=result,
+        )
         items: list[dict[str, Any]] = []
-        for row in rows:
-            match = self.get_match(row["match_id"])
-            if match is None:
+        with self._connect() as conn:
+            captured = set()
+            if any(r["name"] == "network_report" for r in conn.execute("PRAGMA table_info(matches)")):
+                captured = {r[0] for r in conn.execute("SELECT match_id FROM matches WHERE network_report IS NOT NULL")}
+        for match in matches:
+            if has_rounds_only and not match.rounds and match.match_id not in captured:
                 continue
             summary = match.compute_summary()
             items.append(
@@ -403,15 +702,542 @@ class MatchDatabase:
                     "mode": match.mode,
                     "difficulty": match.difficulty,
                     "strategy": match.strategy,
+                    "strategy_initiator": match.strategy_initiator,
+                    "duration_sec": match.duration_sec,
+                    "boss_name": match.boss_name,
+                    "secret_boss_name": match.secret_boss_name,
+                    "skland_total_gold_spent": match.skland_total_gold_spent,
+                    "kill_count": match.kill_count,
                     "result": match.result,
                     "final_round": match.final_round,
                     "primary_covenant": match.primary_covenant,
                     "skland_synced": match.skland_synced,
                     "is_demo": match.is_demo,
+                    "has_network": match.match_id in captured,
+                    "has_local_rounds": bool(match.rounds) or match.match_id in captured,
+                    "has_snapshots": any(bool(r.snapshot_path) for r in match.rounds),
+                    "squad_count": len(match.final_squad),
+                    "title_id": match.title_id,
+                    "active_non_stack_covenants": list(match.active_non_stack_covenants),
                     "summary": summary,
                 }
             )
         return items
+
+    def compute_overview_stats(
+        self,
+        *,
+        include_demo: bool = False,
+        mode: str | None = None,
+        difficulty: str | None = None,
+        strategy: str | None = None,
+    ) -> dict[str, Any]:
+        """Aggregate career/history statistics across stored matches for the Overview view."""
+        base_matches = self._load_matches_bulk(include_demo=include_demo)
+        filter_difficulties = sorted({m.difficulty for m in base_matches if m.difficulty})
+        filter_strategies = sorted({m.strategy for m in base_matches if m.strategy})
+
+        mode_filter = mode if mode in ("coop", "solo") else None
+        diff_filter = (difficulty or "").strip() or None
+        strat_filter = (strategy or "").strip() or None
+
+        filtered: list[MatchRecord] = []
+        for m in base_matches:
+            if mode_filter and m.mode != mode_filter:
+                continue
+            if diff_filter and m.difficulty != diff_filter:
+                continue
+            if strat_filter and (
+                strat_filter not in (m.strategy or "")
+                and strat_filter not in (m.strategy_initiator or "")
+            ):
+                continue
+            filtered.append(m)
+
+        def _rate(num: int, den: int) -> float:
+            return round(num / den, 4) if den > 0 else 0.0
+
+        def _avg(vals: list[int | float]) -> float:
+            return round(sum(vals) / len(vals), 2) if vals else 0.0
+
+        def _avg_or_none(vals: list[int | float]) -> float | None:
+            return round(sum(vals) / len(vals), 2) if vals else None
+
+        total_matches = len(filtered)
+        wins = sum(1 for m in filtered if m.result == "win")
+        losses = sum(1 for m in filtered if m.result == "loss")
+        coop_list = [m for m in filtered if m.mode == "coop"]
+        solo_list = [m for m in filtered if m.mode == "solo"]
+        coop_wins = sum(1 for m in coop_list if m.result == "win")
+        solo_wins = sum(1 for m in solo_list if m.result == "win")
+
+        dur_vals = [m.duration_sec for m in filtered if m.duration_sec > 0]
+        rnd_vals = [m.final_round for m in filtered if m.final_round > 0]
+        gold_vals = [
+            m.skland_total_gold_spent
+            for m in filtered
+            if m.skland_total_gold_spent is not None
+        ]
+        kill_vals = [m.kill_count for m in filtered if m.kill_count is not None]
+
+        max_stack_info: dict[str, Any] = {"covenant": "", "stack": 0, "match_id": ""}
+        boss_kill_matches = 0
+        secret_boss_kills = 0
+
+        round_dist_buckets: dict[int, dict[str, int]] = {}
+        tier_win_samples = 0
+        tier_loss_samples = 0
+        win_curve_buckets: dict[int, list[int]] = {}
+        loss_curve_buckets: dict[int, list[int]] = {}
+        win_reach_buckets: dict[int, list[int]] = {t: [] for t in range(2, 7)}
+        loss_reach_buckets: dict[int, list[int]] = {t: [] for t in range(2, 7)}
+
+        diff_buckets: dict[tuple[str, str], dict[str, Any]] = {}
+        strat_buckets: dict[str, dict[str, Any]] = {}
+        prim_cov_buckets: dict[str, dict[str, Any]] = {}
+        cov_appear_buckets: dict[str, dict[str, Any]] = {}
+        non_stack_counts: dict[str, int] = {}
+        boss_buckets: dict[str, dict[str, int]] = {}
+        op_buckets: dict[str, dict[str, Any]] = {}
+
+        for m in filtered:
+            is_win = m.result == "win"
+            is_loss = m.result == "loss"
+
+            # Best single-match covenant stack
+            for cov_name, stk in (m.final_covenants or {}).items():
+                if stk > max_stack_info["stack"]:
+                    max_stack_info = {
+                        "covenant": cov_name,
+                        "stack": int(stk),
+                        "match_id": m.match_id,
+                    }
+
+            # Difficulty breakdown
+            dkey = (m.mode, m.difficulty or "未知")
+            dbk = diff_buckets.setdefault(
+                dkey,
+                {
+                    "mode": m.mode,
+                    "difficulty": m.difficulty or "未知",
+                    "total": 0,
+                    "wins": 0,
+                    "losses": 0,
+                    "rounds": [],
+                    "golds": [],
+                    "kills": [],
+                },
+            )
+            dbk["total"] += 1
+            if is_win:
+                dbk["wins"] += 1
+            elif is_loss:
+                dbk["losses"] += 1
+            if m.final_round > 0:
+                dbk["rounds"].append(m.final_round)
+            if m.skland_total_gold_spent is not None:
+                dbk["golds"].append(m.skland_total_gold_spent)
+            if m.kill_count is not None:
+                dbk["kills"].append(m.kill_count)
+
+            # Strategy breakdown
+            sname = m.strategy or "未知"
+            sbk = strat_buckets.setdefault(
+                sname,
+                {
+                    "strategy": sname,
+                    "initiator": m.strategy_initiator or "",
+                    "total": 0,
+                    "wins": 0,
+                    "losses": 0,
+                    "golds": [],
+                    "kills": [],
+                    "durs": [],
+                },
+            )
+            if not sbk["initiator"] and m.strategy_initiator:
+                sbk["initiator"] = m.strategy_initiator
+            sbk["total"] += 1
+            if is_win:
+                sbk["wins"] += 1
+            elif is_loss:
+                sbk["losses"] += 1
+            if m.skland_total_gold_spent is not None:
+                sbk["golds"].append(m.skland_total_gold_spent)
+            if m.kill_count is not None:
+                sbk["kills"].append(m.kill_count)
+            if m.duration_sec > 0:
+                sbk["durs"].append(m.duration_sec)
+
+            # Primary covenant breakdown
+            if m.primary_covenant:
+                pc = m.primary_covenant
+                pstk = int((m.final_covenants or {}).get(pc, 0))
+                pbk = prim_cov_buckets.setdefault(
+                    pc,
+                    {"covenant": pc, "total": 0, "wins": 0, "losses": 0, "stacks": []},
+                )
+                pbk["total"] += 1
+                if is_win:
+                    pbk["wins"] += 1
+                elif is_loss:
+                    pbk["losses"] += 1
+                if pstk > 0:
+                    pbk["stacks"].append(pstk)
+
+            # All stacking covenant appearances
+            for cov_name, stk in (m.final_covenants or {}).items():
+                if stk <= 0:
+                    continue
+                cbk = cov_appear_buckets.setdefault(
+                    cov_name, {"covenant": cov_name, "count": 0, "stacks": []}
+                )
+                cbk["count"] += 1
+                cbk["stacks"].append(int(stk))
+
+            # Non-stacking covenants
+            for cov_name in m.active_non_stack_covenants or []:
+                if cov_name:
+                    non_stack_counts[cov_name] = non_stack_counts.get(cov_name, 0) + 1
+
+            # Bosses (normal & secret)
+            if m.boss_name:
+                has_killed_normal = False
+                for bpart in m.boss_name.split(" / "):
+                    bname = bpart.strip()
+                    if not bname or "未击杀" in bname:
+                        continue
+                    has_killed_normal = True
+                    bbk = boss_buckets.setdefault(
+                        bname, {"normal_kills": 0, "secret_kills": 0}
+                    )
+                    bbk["normal_kills"] += 1
+                if has_killed_normal:
+                    boss_kill_matches += 1
+            if m.secret_boss_name:
+                has_killed_secret = False
+                for bpart in m.secret_boss_name.split(" / "):
+                    bname = bpart.strip()
+                    if not bname or "未击杀" in bname:
+                        continue
+                    has_killed_secret = True
+                    bbk = boss_buckets.setdefault(
+                        bname, {"normal_kills": 0, "secret_kills": 0}
+                    )
+                    bbk["secret_kills"] += 1
+                if has_killed_secret:
+                    secret_boss_kills += 1
+
+            # Round distribution (by final_round)
+            if m.final_round > 0:
+                rbk = round_dist_buckets.setdefault(
+                    m.final_round, {"wins": 0, "losses": 0}
+                )
+                if is_win:
+                    rbk["wins"] += 1
+                elif is_loss:
+                    rbk["losses"] += 1
+
+            # Tier timing (only matches with local rounds, grouped by win/loss)
+            if m.rounds and (is_win or is_loss):
+                ordered_rounds = sorted(m.rounds, key=lambda r: r.round_num)
+                if is_win:
+                    tier_win_samples += 1
+                    curve_target = win_curve_buckets
+                    reach_target = win_reach_buckets
+                else:
+                    tier_loss_samples += 1
+                    curve_target = loss_curve_buckets
+                    reach_target = loss_reach_buckets
+
+                for rnd in ordered_rounds:
+                    if rnd.round_num > 0 and rnd.shop_tier > 0:
+                        curve_target.setdefault(rnd.round_num, []).append(rnd.shop_tier)
+
+                for target_tier in range(2, 7):
+                    for rnd in ordered_rounds:
+                        if rnd.round_num > 0 and rnd.shop_tier >= target_tier:
+                            reach_target[target_tier].append(rnd.round_num)
+                            break
+
+            # Operators in final squad
+            for unit in m.final_squad or []:
+                if not isinstance(unit, dict):
+                    continue
+                uname = str(unit.get("name") or "").strip()
+                cid = str(unit.get("char_id") or uname).strip()
+                if not cid and not uname:
+                    continue
+                obk = op_buckets.setdefault(
+                    cid,
+                    {
+                        "char_id": str(unit.get("char_id") or ""),
+                        "name": uname or cid,
+                        "avatar_url": str(unit.get("avatar_url") or ""),
+                        "picks": 0,
+                        "wins": 0,
+                        "upgraded_picks": 0,
+                    },
+                )
+                if not obk["avatar_url"] and unit.get("avatar_url"):
+                    obk["avatar_url"] = str(unit["avatar_url"])
+                obk["picks"] += 1
+                if is_win:
+                    obk["wins"] += 1
+                if bool(unit.get("is_upgraded") or unit.get("elite")):
+                    obk["upgraded_picks"] += 1
+
+        by_difficulty = [
+            {
+                "mode": b["mode"],
+                "difficulty": b["difficulty"],
+                "total": b["total"],
+                "wins": b["wins"],
+                "losses": b["losses"],
+                "win_rate": _rate(b["wins"], b["total"]),
+                "avg_final_round": _avg(b["rounds"]),
+                "avg_gold_spent": _avg(b["golds"]),
+                "avg_kill_count": _avg(b["kills"]),
+            }
+            for b in sorted(diff_buckets.values(), key=lambda x: (-x["total"], x["difficulty"]))
+        ]
+
+        by_strategy = [
+            {
+                "strategy": b["strategy"],
+                "initiator": b["initiator"],
+                "total": b["total"],
+                "wins": b["wins"],
+                "losses": b["losses"],
+                "win_rate": _rate(b["wins"], b["total"]),
+                "avg_gold_spent": _avg(b["golds"]),
+                "avg_kill_count": _avg(b["kills"]),
+                "avg_duration_sec": _avg(b["durs"]),
+            }
+            for b in sorted(strat_buckets.values(), key=lambda x: (-x["total"], -x["wins"], x["strategy"]))
+        ]
+
+        by_primary_covenant = [
+            {
+                "covenant": b["covenant"],
+                "total": b["total"],
+                "wins": b["wins"],
+                "losses": b["losses"],
+                "win_rate": _rate(b["wins"], b["total"]),
+                "avg_stack": _avg(b["stacks"]),
+                "max_stack": max(b["stacks"], default=0),
+            }
+            for b in sorted(prim_cov_buckets.values(), key=lambda x: (-x["total"], x["covenant"]))
+        ]
+
+        by_covenant_appearance = [
+            {
+                "covenant": b["covenant"],
+                "count": b["count"],
+                "avg_stack": _avg(b["stacks"]),
+                "max_stack": max(b["stacks"], default=0),
+            }
+            for b in sorted(cov_appear_buckets.values(), key=lambda x: (-x["count"], x["covenant"]))
+        ]
+
+        by_non_stack_covenant = [
+            {"covenant": k, "count": v}
+            for k, v in sorted(non_stack_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+
+        by_boss = [
+            {
+                "boss_name": bname,
+                "normal_kills": b["normal_kills"],
+                "secret_kills": b["secret_kills"],
+                "total_kills": b["normal_kills"] + b["secret_kills"],
+            }
+            for bname, b in sorted(
+                boss_buckets.items(),
+                key=lambda kv: (-(kv[1]["normal_kills"] + kv[1]["secret_kills"]), kv[0]),
+            )
+        ]
+
+        top_operators = [
+            {
+                "char_id": b["char_id"],
+                "name": b["name"],
+                "avatar_url": b["avatar_url"],
+                "picks": b["picks"],
+                "wins": b["wins"],
+                "win_rate": _rate(b["wins"], b["picks"]),
+                "upgraded_picks": b["upgraded_picks"],
+                "upgrade_rate": _rate(b["upgraded_picks"], b["picks"]),
+            }
+            for b in sorted(
+                op_buckets.values(),
+                key=lambda x: (-x["picks"], -x["wins"], x["name"]),
+            )[:20]
+        ]
+
+        operator_winrates = [
+            {
+                "char_id": b["char_id"],
+                "name": b["name"],
+                "avatar_url": b["avatar_url"],
+                "picks": b["picks"],
+                "wins": b["wins"],
+                "win_rate": _rate(b["wins"], b["picks"]),
+                "upgrade_rate": _rate(b["upgraded_picks"], b["picks"]),
+            }
+            for b in sorted(
+                (b for b in op_buckets.values() if b["picks"] >= MIN_OPERATOR_PICKS),
+                key=lambda x: (-_rate(x["wins"], x["picks"]), -x["picks"], x["name"]),
+            )
+        ]
+
+        max_dist_round = max(round_dist_buckets.keys(), default=0)
+        round_distribution = [
+            {
+                "round": rnum,
+                "wins": round_dist_buckets.get(rnum, {}).get("wins", 0),
+                "losses": round_dist_buckets.get(rnum, {}).get("losses", 0),
+            }
+            for rnum in range(1, max_dist_round + 1)
+        ]
+
+        all_curve_rounds = sorted(
+            set(win_curve_buckets.keys()) | set(loss_curve_buckets.keys())
+        )
+        tier_timing = {
+            "sample": {
+                "wins": tier_win_samples,
+                "losses": tier_loss_samples,
+            },
+            "curve": [
+                {
+                    "round": rnum,
+                    "win_avg_tier": _avg_or_none(win_curve_buckets.get(rnum, [])),
+                    "loss_avg_tier": _avg_or_none(loss_curve_buckets.get(rnum, [])),
+                    "win_n": len(win_curve_buckets.get(rnum, [])),
+                    "loss_n": len(loss_curve_buckets.get(rnum, [])),
+                }
+                for rnum in all_curve_rounds
+            ],
+            "reach": [
+                {
+                    "tier": t,
+                    "win_avg_round": _avg_or_none(win_reach_buckets[t]),
+                    "loss_avg_round": _avg_or_none(loss_reach_buckets[t]),
+                    "win_n": len(win_reach_buckets[t]),
+                    "loss_n": len(loss_reach_buckets[t]),
+                }
+                for t in range(2, 7)
+            ],
+        }
+
+        def _clean_final_covenants(m: MatchRecord) -> dict[str, int]:
+            cleaned: dict[str, int] = {}
+            for k, v in (m.final_covenants or {}).items():
+                if not k:
+                    continue
+                iv = int(v or 0)
+                if iv > 0:
+                    cleaned[str(k)] = iv
+            return cleaned
+
+        # Chronological trend (oldest -> newest, up to latest 30 matches)
+        recent_slice = list(reversed(filtered[:30]))
+        recent_trend = [
+            {
+                "match_id": m.match_id,
+                "started_at": m.started_at,
+                "mode": m.mode,
+                "difficulty": m.difficulty,
+                "strategy": m.strategy,
+                "strategy_initiator": m.strategy_initiator,
+                "result": m.result,
+                "final_round": m.final_round,
+                "kill_count": m.kill_count,
+                "skland_total_gold_spent": m.skland_total_gold_spent,
+                "skland_synced": bool(m.skland_synced),
+                "primary_covenant": m.primary_covenant,
+                "primary_stack": int((m.final_covenants or {}).get(m.primary_covenant, 0))
+                if m.primary_covenant
+                else 0,
+                "final_covenants": _clean_final_covenants(m),
+                "duration_sec": m.duration_sec,
+                "title_id": m.title_id,
+            }
+            for m in recent_slice
+        ]
+
+        # All Skland-synced matches with final covenant stacks (oldest -> newest)
+        covenant_trend: list[dict[str, Any]] = []
+        for m in reversed(filtered):
+            if not m.skland_synced:
+                continue
+            covs = _clean_final_covenants(m)
+            if not covs:
+                continue
+            covenant_trend.append(
+                {
+                    "match_id": m.match_id,
+                    "started_at": m.started_at,
+                    "mode": m.mode,
+                    "difficulty": m.difficulty,
+                    "strategy": m.strategy,
+                    "strategy_initiator": m.strategy_initiator,
+                    "result": m.result,
+                    "final_round": m.final_round,
+                    "kill_count": m.kill_count,
+                    "skland_total_gold_spent": m.skland_total_gold_spent,
+                    "title_id": m.title_id,
+                    "final_covenants": covs,
+                }
+            )
+
+        return {
+            "filters": {
+                "include_demo": bool(include_demo),
+                "mode": mode_filter or "",
+                "difficulty": diff_filter or "",
+                "strategy": strat_filter or "",
+            },
+            "filter_options": {
+                "modes": ["coop", "solo"],
+                "difficulties": filter_difficulties,
+                "strategies": filter_strategies,
+            },
+            "totals": {
+                "total_matches": total_matches,
+                "wins": wins,
+                "losses": losses,
+                "win_rate": _rate(wins, total_matches),
+                "coop_matches": len(coop_list),
+                "coop_wins": coop_wins,
+                "coop_win_rate": _rate(coop_wins, len(coop_list)),
+                "solo_matches": len(solo_list),
+                "solo_wins": solo_wins,
+                "solo_win_rate": _rate(solo_wins, len(solo_list)),
+                "local_recorded_matches": sum(1 for m in filtered if len(m.rounds) > 0),
+                "skland_synced_matches": sum(1 for m in filtered if m.skland_synced),
+                "avg_duration_sec": _avg(dur_vals),
+                "avg_final_round": _avg(rnd_vals),
+                "avg_gold_spent": _avg(gold_vals),
+                "avg_kill_count": _avg(kill_vals),
+                "boss_kill_matches": boss_kill_matches,
+                "secret_boss_kills": secret_boss_kills,
+                "max_primary_stack": max_stack_info,
+            },
+            "by_difficulty": by_difficulty,
+            "by_strategy": by_strategy,
+            "by_primary_covenant": by_primary_covenant,
+            "by_covenant_appearance": by_covenant_appearance,
+            "by_non_stack_covenant": by_non_stack_covenant,
+            "by_boss": by_boss,
+            "top_operators": top_operators,
+            "operator_winrates": operator_winrates,
+            "round_distribution": round_distribution,
+            "tier_timing": tier_timing,
+            "recent_trend": recent_trend,
+            "covenant_trend": covenant_trend,
+        }
 
     def delete_match(self, match_id: str) -> bool:
         with self._connect() as conn:

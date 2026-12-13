@@ -1,4 +1,4 @@
-"""Vision and ROI calibration schemas (populated after Phase 0 live sample collection)."""
+"""Vision ROI calibration schemas, local OCR engine, and Stronghold frame parser."""
 
 from __future__ import annotations
 
@@ -30,3 +30,46 @@ class CalibrationProfile:
     name: str
     aspect_ratio: str = "16:9"
     rois: dict[str, RoiBox] = field(default_factory=dict)
+
+
+from .ocr import LocalOcrEngine, OcrItem
+from .parser import FrameObservation, FrameParser, GamePhase, OpeningInfoResult
+from .rois import (
+    ALL_COVENANTS,
+    CORE_COVENANTS,
+    DEFAULT_ROIS,
+    DIFFICULTY_NAMES,
+    EXTRA_COVENANTS,
+    NON_STACKING_COVENANTS,
+    match_covenant_name,
+    match_difficulty_name,
+    opening_covenant_slots,
+    shop_slot_count_for_tier,
+    shop_slot_portrait_boxes,
+    solo_opening_covenant_slots,
+    upgrade_card_box_for_slots,
+)
+
+__all__ = [
+    "ALL_COVENANTS",
+    "CORE_COVENANTS",
+    "CalibrationProfile",
+    "DEFAULT_ROIS",
+    "DIFFICULTY_NAMES",
+    "EXTRA_COVENANTS",
+    "FrameObservation",
+    "FrameParser",
+    "GamePhase",
+    "LocalOcrEngine",
+    "NON_STACKING_COVENANTS",
+    "OcrItem",
+    "OpeningInfoResult",
+    "RoiBox",
+    "match_covenant_name",
+    "match_difficulty_name",
+    "opening_covenant_slots",
+    "shop_slot_count_for_tier",
+    "shop_slot_portrait_boxes",
+    "solo_opening_covenant_slots",
+    "upgrade_card_box_for_slots",
+]

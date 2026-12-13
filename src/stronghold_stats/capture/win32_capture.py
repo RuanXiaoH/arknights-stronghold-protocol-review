@@ -25,6 +25,17 @@ PREFERRED_SCREENCAP_ORDER = (
 )
 
 ARKNIGHTS_KEYWORDS = ("明日方舟", "arknights")
+UNITY_WINDOW_CLASS = "UnityWndClass"
+EXACT_ARKNIGHTS_TITLES = ("明日方舟", "arknights")
+NON_GAME_WINDOW_CLASSES = (
+    "Chrome_WidgetWin_1",
+    "Chrome_WidgetWin_0",
+    "MozillaWindowClass",
+    "ApplicationFrameWindow",
+    "CabinetWClass",
+    "ConsoleWindowClass",
+    "CASCADIA_HOSTING_WINDOW_CLASS",
+)
 
 
 @dataclass(slots=True)
@@ -96,18 +107,52 @@ def find_arknights_windows(
     windows: list[WindowInfo] | None = None,
     title_filter: str | None = None,
 ) -> list[WindowInfo]:
-    """Find Arknights PC client windows from a desktop window list."""
+    """Find Arknights PC client windows from a desktop window list.
+
+    Strictly prefers UnityWndClass and excludes Chromium/IDE/browser windows
+    during default auto-discovery (e.g. 'arknights - Cursor').
+    """
     source = windows if windows is not None else list_visible_windows()
     if title_filter:
         needle = title_filter.strip().lower()
-        return [w for w in source if needle in w.title.lower()]
+        matched = [w for w in source if needle in w.title.lower()]
+        matched.sort(key=lambda w: (w.class_name != UNITY_WINDOW_CLASS, w.title.lower() != needle))
+        return matched
 
-    matches: list[WindowInfo] = []
+    tier1: list[WindowInfo] = []
+    tier2: list[WindowInfo] = []
     for win in source:
-        lowered = win.title.lower()
-        if any(kw in lowered for kw in ARKNIGHTS_KEYWORDS):
-            matches.append(win)
-    return matches
+        lowered = win.title.strip().lower()
+        is_exact = lowered in EXACT_ARKNIGHTS_TITLES
+        has_kw = any(kw in lowered for kw in ARKNIGHTS_KEYWORDS)
+        if win.class_name == UNITY_WINDOW_CLASS and (is_exact or has_kw):
+            tier1.append(win)
+        elif is_exact and win.class_name not in NON_GAME_WINDOW_CLASSES:
+            tier2.append(win)
+
+    if tier1:
+        tier1.sort(key=lambda w: w.title.strip().lower() not in EXACT_ARKNIGHTS_TITLES)
+        return tier1
+    return tier2
+
+
+def frame_diff_score(prev_bgr: np.ndarray, curr_bgr: np.ndarray) -> float:
+    """Compute mean absolute grayscale pixel diff (0..255) on 160x90 thumbnails."""
+    if prev_bgr is None or curr_bgr is None or prev_bgr.size == 0 or curr_bgr.size == 0:
+        return 255.0
+    p_gray = (
+        cv2.cvtColor(prev_bgr[:, :, :3], cv2.COLOR_BGR2GRAY)
+        if prev_bgr.ndim == 3 and prev_bgr.shape[2] >= 3
+        else prev_bgr
+    )
+    c_gray = (
+        cv2.cvtColor(curr_bgr[:, :, :3], cv2.COLOR_BGR2GRAY)
+        if curr_bgr.ndim == 3 and curr_bgr.shape[2] >= 3
+        else curr_bgr
+    )
+    p_small = cv2.resize(p_gray, (160, 90), interpolation=cv2.INTER_AREA)
+    c_small = cv2.resize(c_gray, (160, 90), interpolation=cv2.INTER_AREA)
+    return float(np.mean(np.abs(p_small.astype(np.float32) - c_small.astype(np.float32))))
 
 
 def analyze_frame(bgr: np.ndarray) -> FrameDiagnostics:
@@ -207,12 +252,12 @@ class ArknightsCapture:
         from maa.define import MaaWin32InputMethodEnum
 
         _init_maa_toolkit(self._user_path)
-        null_input = int(getattr(MaaWin32InputMethodEnum, "Null", 0))
+        passive_input = int(getattr(MaaWin32InputMethodEnum, "SendMessage", 2))
         controller = Win32Controller(
             hWnd=int(hwnd),
             screencap_method=method_enum_val,
-            mouse_method=null_input,
-            keyboard_method=null_input,
+            mouse_method=passive_input,
+            keyboard_method=passive_input,
         )
         return controller
 

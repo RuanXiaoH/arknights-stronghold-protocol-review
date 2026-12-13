@@ -11,9 +11,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+import cv2
+from PIL import Image, ImageTk
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -25,6 +29,7 @@ from stronghold_stats.capture import (
     WindowInfo,
     analyze_frame,
     find_arknights_windows,
+    frame_diff_score,
     list_visible_windows,
     save_raw_png,
 )
@@ -160,10 +165,20 @@ def cmd_record(title: str | None, hwnd: int, method: str, out_root: Path) -> int
     root.resizable(False, False)
 
     status_var = tk.StringVar(
-        value=f"已连接: {target.title} ({chosen_method})\n输出目录: {session_name}"
+        value=(
+            f"已连接: {target.title} [{target.class_name or 'HWND'}] ({chosen_method})\n"
+            f"输出目录: {session_name}"
+        )
     )
     count_var = tk.StringVar(value="已采集: 0 张")
-    auto_state = {"running": False, "job": None}
+    auto_state: dict[str, Any] = {
+        "running": False,
+        "job": None,
+        "last_frame": None,
+        "last_save_ts": 0.0,
+        "skipped": 0,
+    }
+    preview_ref: dict[str, Any] = {"photo": None}
 
     header = tk.Label(
         root,
@@ -173,43 +188,82 @@ def cmd_record(title: str | None, hwnd: int, method: str, out_root: Path) -> int
         justify="left",
         font=("Microsoft YaHei UI", 9),
         padx=10,
-        pady=8,
+        pady=6,
     )
     header.pack(fill="x")
+
+    preview_lbl = tk.Label(
+        root,
+        text="正在获取实时画面预览...",
+        bg="#0b0f16",
+        fg="#93a3b8",
+        width=320,
+        height=180,
+        compound="center",
+    )
+    preview_lbl.pack(padx=10, pady=(0, 6))
+
+    def update_preview(frame: Any, diag: Any) -> None:
+        rgb = cv2.cvtColor(frame[:, :, :3], cv2.COLOR_BGR2RGB)
+        pil_img = Image.fromarray(rgb)
+        pil_img.thumbnail((320, 180), Image.Resampling.BILINEAR)
+        photo = ImageTk.PhotoImage(pil_img)
+        preview_ref["photo"] = photo
+        preview_lbl.configure(image=photo, text="")
+        status_var.set(
+            f"目标: {target.title} [{target.class_name or hex(target.hwnd)}] · {chosen_method}\n"
+            f"分辨率: {diag.width}x{diag.height}  |  目录: {session_name}"
+        )
+
+    try:
+        init_frame = cap.grab()
+        init_diag = analyze_frame(init_frame)
+        update_preview(init_frame, init_diag)
+        if init_diag.is_black:
+            count_var.set("警告：初始预览为黑屏！请检查无边框/窗口化设置")
+    except Exception as exc:
+        preview_lbl.configure(text=f"初始预览失败: {exc}")
 
     counter_lbl = tk.Label(
         root,
         textvariable=count_var,
         bg="#1b2330",
         fg="#38d6d6",
-        font=("Microsoft YaHei UI", 10, "bold"),
+        font=("Microsoft YaHei UI", 9, "bold"),
         pady=5,
     )
-    counter_lbl.pack(fill="x", padx=10, pady=(0, 8))
+    counter_lbl.pack(fill="x", padx=10, pady=(0, 6))
+
+    def save_frame_sample(frame: Any, tag: str) -> None:
+        diag = analyze_frame(frame)
+        idx = len(manifest["samples"]) + 1
+        ts = datetime.now().strftime("%H%M%S_%f")[:-3]
+        filename = f"{idx:03d}_{tag}_{ts}.png"
+        save_raw_png(frame, session_dir / filename)
+        manifest["samples"].append(
+            {
+                "index": idx,
+                "tag": tag,
+                "file": filename,
+                "timestamp": datetime.now().isoformat(timespec="milliseconds"),
+                "width": diag.width,
+                "height": diag.height,
+                "mean_luma": diag.mean_luma,
+                "is_black": diag.is_black,
+            }
+        )
+        persist_manifest()
+        update_preview(frame, diag)
+        warn = " [黑屏!]" if diag.is_black else ""
+        skipped_note = f" (跳过静止帧:{auto_state['skipped']})" if auto_state["skipped"] else ""
+        count_var.set(f"已采集: {idx} 张 | 最近: {tag}{warn}{skipped_note}")
 
     def capture_tagged(tag: str) -> None:
         try:
             frame = cap.grab()
-            diag = analyze_frame(frame)
-            idx = len(manifest["samples"]) + 1
-            ts = datetime.now().strftime("%H%M%S_%f")[:-3]
-            filename = f"{idx:03d}_{tag}_{ts}.png"
-            save_raw_png(frame, session_dir / filename)
-            manifest["samples"].append(
-                {
-                    "index": idx,
-                    "tag": tag,
-                    "file": filename,
-                    "timestamp": datetime.now().isoformat(timespec="milliseconds"),
-                    "width": diag.width,
-                    "height": diag.height,
-                    "mean_luma": diag.mean_luma,
-                    "is_black": diag.is_black,
-                }
-            )
-            persist_manifest()
-            warn = " [黑屏!]" if diag.is_black else ""
-            count_var.set(f"已采集: {idx} 张  |  最近: {tag}{warn}")
+            auto_state["last_frame"] = frame
+            auto_state["last_save_ts"] = time.monotonic()
+            save_frame_sample(frame, tag)
         except Exception as exc:
             messagebox.showerror("抓图失败", str(exc))
 
@@ -228,18 +282,31 @@ def cmd_record(title: str | None, hwnd: int, method: str, out_root: Path) -> int
             relief="flat",
             anchor="w",
             padx=10,
-            pady=5,
-            width=32,
+            pady=4,
+            width=34,
             font=("Microsoft YaHei UI", 9),
         )
         btn.grid(row=row_idx, column=0, pady=2, sticky="ew")
 
-    auto_btn_text = tk.StringVar(value="开启 1fps 自动连续采图")
+    auto_btn_text = tk.StringVar(value="开启智能连续采图 (1fps 去重)")
 
     def tick_auto() -> None:
         if not auto_state["running"]:
             return
-        capture_tagged("auto_1fps")
+        try:
+            frame = cap.grab()
+            now = time.monotonic()
+            last_frame = auto_state["last_frame"]
+            diff = frame_diff_score(last_frame, frame) if last_frame is not None else 255.0
+            elapsed = now - float(auto_state["last_save_ts"])
+            if last_frame is None or diff >= 1.2 or elapsed >= 5.0:
+                auto_state["last_frame"] = frame
+                auto_state["last_save_ts"] = now
+                save_frame_sample(frame, "auto_1fps")
+            else:
+                auto_state["skipped"] += 1
+        except Exception as exc:
+            count_var.set(f"连拍出错: {exc}")
         auto_state["job"] = root.after(1000, tick_auto)
 
     def toggle_auto() -> None:
@@ -248,11 +315,11 @@ def cmd_record(title: str | None, hwnd: int, method: str, out_root: Path) -> int
             if auto_state["job"] is not None:
                 root.after_cancel(auto_state["job"])
                 auto_state["job"] = None
-            auto_btn_text.set("开启 1fps 自动连续采图")
+            auto_btn_text.set("开启智能连续采图 (1fps 去重)")
             auto_btn.configure(bg="#2563eb")
         else:
             auto_state["running"] = True
-            auto_btn_text.set("停止 1fps 自动连续采图")
+            auto_btn_text.set("停止智能连续采图")
             auto_btn.configure(bg="#dc2626")
             tick_auto()
 

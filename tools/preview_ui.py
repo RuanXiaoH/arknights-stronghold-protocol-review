@@ -36,12 +36,23 @@ def main() -> None:
         action="store_true",
         help="不自动生成演示数据（仅展示真实记录）",
     )
+    parser.add_argument(
+        "--match-id",
+        type=str,
+        default="",
+        help="启动后直接打开指定对局详情",
+    )
     args = parser.parse_args()
 
     db = MatchDatabase(db_path=args.db, snapshots_dir=args.snapshots)
     db.init_db()
     should_seed_demo = (not args.no_demo) and len(db.list_matches(include_demo=True)) == 0
-    launch_window(db_path=args.db, snapshots_dir=args.snapshots, demo=should_seed_demo)
+    launch_window(
+        db_path=args.db,
+        snapshots_dir=args.snapshots,
+        demo=should_seed_demo,
+        initial_match_id=args.match_id.strip(),
+    )
 
 
 if __name__ == "__main__":

@@ -1,1 +1,5 @@
-"""Match state machine and round-by-round accounting engine (Phase 1)."""
+"""Stronghold Protocol real-time & offline match state machine."""
+
+from .match_tracker import MatchTracker
+
+__all__ = ["MatchTracker"]
