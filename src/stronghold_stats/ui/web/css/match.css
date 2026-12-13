@@ -1497,3 +1497,8 @@ td .dash { color: var(--muted); }
   flex: none; overflow: hidden; background: var(--surface-3, var(--surface-2)); border: 1px solid var(--line); }
 .gi-boss .gi-img { width: 100%; height: 100%; object-fit: cover; }
 .boss-pill.has-icon { padding: 3px 12px 3px 3px; align-items: center; gap: 8px; }
+
+/* ---------- 资金收支：列表与环形图联动 ---------- */
+.finance-key > div { padding-left: 6px; padding-right: 6px; transition: background var(--dur, .15s) var(--ease, ease); cursor: default; }
+.finance-key > div.active { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+.finance-key > div.empty { opacity: .45; }

@@ -65,6 +65,31 @@
       card.querySelector(".finance-pair").append(box);
       const chart = echarts.init(box.querySelector(".chart-box"),"rhodes");
       charts.push(chart);
+      // Link the legend rows and the ring: hovering either side highlights both.
+      const key = box.querySelector(".finance-key");
+      const mark = name => key.querySelectorAll("[data-name]").forEach(row =>
+        row.classList.toggle("active", row.dataset.name === name));
+      let hovered = null;
+      key.addEventListener("mouseover", event => {
+        const row = event.target.closest("[data-name]");
+        const name = row && !row.classList.contains("empty") ? row.dataset.name : null;
+        if (name === hovered) return;
+        if (hovered) chart.dispatchAction({type:"downplay",seriesIndex:0,name:hovered});
+        hovered = name;
+        mark(name);
+        if (name) {
+          chart.dispatchAction({type:"highlight",seriesIndex:0,name});
+          chart.dispatchAction({type:"showTip",seriesIndex:0,name});
+        } else chart.dispatchAction({type:"hideTip"});
+      });
+      key.addEventListener("mouseleave", () => {
+        if (hovered) chart.dispatchAction({type:"downplay",seriesIndex:0,name:hovered});
+        hovered = null;
+        mark(null);
+        chart.dispatchAction({type:"hideTip"});
+      });
+      chart.on("mouseover", p => mark(p.name));
+      chart.on("mouseout", () => mark(null));
       return indices => {
         const available = indices.map(i=>data[i]).filter(Boolean);
         const slices = categories.map(([key,name,color])=>({
@@ -72,12 +97,13 @@
         }));
         const total = sum(slices.map(x=>x.value));
         box.querySelector("strong").textContent = available.length ? total+" G" : "暂无数据";
-        box.querySelector(".finance-key").innerHTML = slices.map(({name,value,itemStyle}) =>
-          `<div><i style="background:${itemStyle.color}"></i>${name}<b>${available.length ? value+" G" : "—"}</b>
+        key.innerHTML = slices.map(({name,value,itemStyle}) =>
+          `<div data-name="${name}"${value > 0 ? "" : ' class="empty"'}><i style="background:${itemStyle.color}"></i>${name}<b>${available.length ? value+" G" : "—"}</b>
           <span>${total ? (100*value/total).toFixed(1)+"%" : "—"}</span></div>`).join("");
         chart.setOption({animation:false,tooltip:chartTooltip({trigger:"item",confine:true,
           formatter:p=>p.name+"　"+p.value+" G"}),
           series:[{type:"pie",radius:["66%","88%"],label:{show:false},stillShowZeroSum:false,
+            emphasis:{scale:true,scaleSize:6},
             emptyCircleStyle:{color:c.line},itemStyle:{borderColor:c.surface,borderWidth:2},
             data:slices.filter(s=>s.value>0)}]});
       };
@@ -236,10 +262,10 @@
       const picker = document.createElement("details");
       picker.className = "trend-cov-dropdown";
       picker.innerHTML = `<summary class="trend-cov-trigger is-filtered" aria-label="选择盟约"></summary>
-        <div class="trend-cov-menu"><small>选择盟约 · 最终结算层数</small><div class="trend-cov-grid">
+        <div class="trend-cov-menu"><small>选择盟约</small><div class="trend-cov-grid">
           ${bonds.map((b,i) => `<button class="trend-cov-item" type="button" data-index="${i}">
           ${window.SH.core.gameIcon("bond",b.name,16,{tooltip:false})}
-          <span class="tci-label">${escapeHtml(b.name)}</span><span class="tci-count">${b.end ?? "—"}</span></button>`).join("")}
+          <span class="tci-label">${escapeHtml(b.name)}</span></button>`).join("")}
         </div></div>`;
       card.querySelector(".card-head").append(picker);
       const trigger = picker.querySelector("summary");
