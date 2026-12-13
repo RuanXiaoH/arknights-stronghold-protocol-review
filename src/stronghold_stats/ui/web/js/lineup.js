@@ -240,14 +240,19 @@
       body.innerHTML = roundHtml(rows, index, n, coop);
       if (scroll) root.scrollIntoView({behavior: "smooth", block: "start"});
     };
+    // A round picked by the user also switches the finance card; the initial render leaves it on all rounds.
+    const pick = (i, scroll) => {
+      select(i, scroll);
+      window.SH.networkTrends?.financeRound(rows[index].number);
+    };
     strip.addEventListener("click", e => {
       const btn = e.target.closest(".round-chip");
-      if (btn) select([...strip.children].indexOf(btn));
+      if (btn) pick([...strip.children].indexOf(btn));
     });
     select(index);
     api = {select: number => {
       const i = rows.findIndex(r => r.number === number);
-      if (i >= 0) select(i, true);
+      if (i >= 0) pick(i, true);
     }};
   }
 

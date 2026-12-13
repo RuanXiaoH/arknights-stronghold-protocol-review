@@ -128,14 +128,18 @@
     update();
   }
 
-  // Charts jump to the round review panel below and point the finance card at the same round.
-  function jump(_target, number) {
+  // Point the finance card at one round (used when a round is picked in the review panel).
+  function financeRound(round) {
     const select = document.querySelector(".finance-card select");
-    const option = select && [...select.options].find(o => o.dataset.round === String(number.round));
+    const option = select && [...select.options].find(o => o.dataset.round === String(round));
     if (option && select.value !== option.value) {
       select.value = option.value;
       select.dispatchEvent(new Event("change"));
     }
+  }
+
+  // Charts jump to the round review panel below, which also syncs the finance card.
+  function jump(_target, number) {
     window.SH.lineup?.select(number.round);
   }
 
@@ -303,5 +307,5 @@
     return {spent,refresh};
   }
 
-  window.SH.networkTrends = {render,resize:() => charts.forEach(chart => chart.resize())};
+  window.SH.networkTrends = {render,financeRound,resize:() => charts.forEach(chart => chart.resize())};
 })();
