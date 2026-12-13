@@ -126,8 +126,7 @@
     if (!seen.size) return "";
     const taken = code => groups.has("buy:" + code) || groups.has("pick:" + code);
     const list = [...seen.entries()].sort(([a], [b]) => Number(taken(b)) - Number(taken(a)) || (a >= 312) - (b >= 312) || a - b);
-    const shelves = (row.shop?.shelves || []).length;
-    return `<details class="rr-seen"><summary>本回合刷到的商品 <small>${seen.size} 种 · ${shelves} 次货架</small></summary>
+    return `<details class="rr-seen"><summary>本回合刷到的商品</summary>
       <div class="rr-ops">${list.map(([code, count]) => {
         const icon = code >= 312 ? equipIcon(n.product(code), 30) : unitIcon(code, n, 30);
         return `<span class="rr-op${taken(code) ? " is-taken" : " is-passed"}">${icon}${count > 1 ? `<small>×${count}</small>` : ""}</span>`;
