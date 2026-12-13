@@ -246,7 +246,7 @@
       const select = index => {
         const b = bonds[index];
         trigger.innerHTML = `${window.SH.core.gameIcon("bond",b.name,16,{tooltip:false})}
-          ${escapeHtml(b.name)}<small>结算 ${b.end ?? "—"}</small>
+          ${escapeHtml(b.name)}
           <svg class="trend-cov-caret" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg>`;
         picker.querySelectorAll("button").forEach((btn,i) => btn.classList.toggle("active",i===index));
         tracks.find(t => t.id === "growth").data = b.values;
