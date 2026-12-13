@@ -1033,3 +1033,7 @@
 /* 数字栏六项 */
 .ov-kpi-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .op-card-head { justify-content: flex-end; }
+
+/* Covenant tile: "出场率" label beside the percentage */
+.cov-tile-rate { min-width: 74px; white-space: nowrap; }
+.cov-tile-rate-lbl { font-size: 11px; font-weight: 400; color: var(--muted); margin-right: 4px; font-family: inherit; }

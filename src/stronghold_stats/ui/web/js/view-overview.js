@@ -513,7 +513,7 @@
                   <span class="cov-tile-cnt">${c.count}局</span>
                 </div>
                 <div class="cov-tile-rate-row">
-                  <span class="cov-tile-rate" style="color:var(--text-2)">${formatPercent(c.rate, 0)}</span>
+                  <span class="cov-tile-rate" style="color:var(--text-2)"><small class="cov-tile-rate-lbl">出场率</small>${formatPercent(c.rate, 0)}</span>
                   <div class="cov-tile-bar"><div class="cov-tile-bar-fill" style="width:${Math.round((c.rate || 0) * 100)}%;background:var(--rhodes)"></div></div>
                 </div>
                 <div class="cov-tile-meta">均 ${layers(c, c.avg_stack)} · 最高 ${layers(c, c.max_stack)}</div>
@@ -575,13 +575,21 @@
                 </div>
               `;
     };
-    const fold = foldList(list, "op");
-    const opFold = foldButton("op", fold.middle.length, list.length);
+    const LIST_TOP = 16; // even: two columns
+    const topFold = (items, key, row) => {
+      const shown = expanded[key] ? items : items.slice(0, LIST_TOP);
+      const more = items.length - shown.length;
+      const btn =
+        more > 0
+          ? `<button type="button" class="fold-btn" data-fold="${key}">展开其余 ${more} 项</button>`
+          : expanded[key] && items.length > LIST_TOP
+            ? `<button type="button" class="fold-btn" data-fold="${key}">收起</button>`
+            : "";
+      return `<div class="op-wr-list">${shown.map(row).join("")}</div>` + (btn ? `<div class="fold-bar">${btn}</div>` : "");
+    };
     const winBody =
       list.length > 0
-        ? `<div class="op-wr-list">${fold.head.map(opRow).join("")}</div>` +
-          (opFold ? `<div class="fold-bar">${opFold}</div>` : "") +
-          (fold.tail.length ? `<div class="op-wr-list">${fold.tail.map(opRow).join("")}</div>` : "")
+        ? topFold(list, "op", opRow)
         : emptyBlockHtml(
             "NO OPERATOR WINRATES",
             hasWinratesField ? "暂无满 3 场的干员记录" : "暂无常用干员数据",
@@ -605,18 +613,8 @@
           <span class="op-wr-stat"><b style="color:var(--accent)">${formatPercent(rate, 0)}</b> · ${op.grabbed}/${op.seen}</span>
         </div>`;
     };
-    const PICK_TOP = FOLD_TOP + FOLD_BOTTOM;
-    const pickShown = expanded.pick ? picks : picks.slice(0, PICK_TOP);
-    const pickMore = picks.length - pickShown.length;
-    const pickFold =
-      pickMore > 0
-        ? `<button type="button" class="fold-btn" data-fold="pick">展开其余 ${pickMore} 项</button>`
-        : expanded.pick && picks.length > PICK_TOP
-          ? '<button type="button" class="fold-btn" data-fold="pick">收起</button>'
-          : "";
     const pickBody = picks.length
-      ? `<div class="op-wr-list">${pickShown.map(pickRow).join("")}</div>` +
-        (pickFold ? `<div class="fold-bar">${pickFold}</div>` : "")
+      ? topFold(picks, "pick", pickRow)
       : emptyBlockHtml("", "暂无抓包对局", "开启抓包录制后统计干员抓取率");
     const bodyHtml = opTab === "pick" ? pickBody : winBody;
 
