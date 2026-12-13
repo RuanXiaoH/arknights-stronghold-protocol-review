@@ -221,10 +221,8 @@
     root.innerHTML = `<div class="section-title-main"><h2>回合细节复盘</h2><span class="section-rule"></span></div>
       <div class="card rr-card">
         <div class="round-strip-wrap">
-          <button class="icon-btn rr-prev" type="button" aria-label="上一回合"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
-          <div class="round-strip rr-strip">${rows.map(r =>
+          <div class="round-strip rr-strip" style="--rounds:${rows.length}">${rows.map(r =>
             `<button type="button" class="round-chip" data-round="${r.number}"><span class="rc-num">${r.number}</span>${marks(r)}</button>`).join("")}</div>
-          <button class="icon-btn rr-next" type="button" aria-label="下一回合"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
         </div>
         <div class="round-legend">
           <span><i style="background:var(--tier)"></i>升本</span>
@@ -239,8 +237,6 @@
     const select = (i, scroll) => {
       index = Math.max(0, Math.min(rows.length - 1, i));
       strip.querySelectorAll(".round-chip").forEach((b, k) => b.classList.toggle("active", k === index));
-      const chip = strip.children[index];
-      strip.scrollLeft = chip.offsetLeft - strip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
       body.innerHTML = roundHtml(rows, index, n, coop);
       if (scroll) root.scrollIntoView({behavior: "smooth", block: "start"});
     };
@@ -248,8 +244,6 @@
       const btn = e.target.closest(".round-chip");
       if (btn) select([...strip.children].indexOf(btn));
     });
-    root.querySelector(".rr-prev").addEventListener("click", () => select(index - 1));
-    root.querySelector(".rr-next").addEventListener("click", () => select(index + 1));
     select(index);
     api = {select: number => {
       const i = rows.findIndex(r => r.number === number);

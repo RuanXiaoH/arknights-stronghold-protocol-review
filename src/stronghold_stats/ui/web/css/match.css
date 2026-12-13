@@ -1541,3 +1541,9 @@ td .dash { color: var(--muted); }
 .boss-pill.is-active { border-color: var(--accent); }
 .boss-pill.secret.is-switch:not(.is-active) { border-left-color: var(--text-2); }
 .boss-pill.secret.is-switch:not(.is-active) .boss-pill-tag { color: var(--muted); }
+
+/* 回合细节复盘：回合按钮平分一整行，不再需要左右箭头 */
+.rr-card .round-strip-wrap { grid-template-columns: 1fr; }
+.rr-strip { display: grid; grid-template-columns: repeat(var(--rounds), minmax(0, 1fr)); overflow: visible; }
+.rr-strip .round-chip { width: auto; min-width: 0; }
+.rr-card .round-legend { margin-left: 2px; }
