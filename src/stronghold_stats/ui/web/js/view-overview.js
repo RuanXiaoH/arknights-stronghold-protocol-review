@@ -339,7 +339,7 @@
 
     const activeOpt = trendCov ? covOptions.find((o) => o.name === trendCov) : null;
     const triggerLabel = activeOpt
-      ? `${gameIcon("bond", activeOpt.name, 16, { tooltip: false })}<span>${escapeHtml(activeOpt.name)}</span><small>${activeOpt.count}局</small>`
+      ? `${gameIcon("bond", activeOpt.name, 16, { tooltip: false })}<span>${escapeHtml(activeOpt.name)}</span>`
       : `<span>每局最高</span>`;
 
     const chevronSvg =
@@ -502,6 +502,7 @@
     const dist = Array.isArray(data.round_distribution) ? data.round_distribution : [];
     const hasDist = dist.some((d) => Number(d.wins || 0) + Number(d.losses || 0) > 0);
     let elimBody = "";
+    let elimTag = "";
     if (!hasDist) {
       elimBody = emptyBlockHtml(
         "NO DISTRIBUTION DATA",
@@ -509,28 +510,19 @@
         "筛选范围内暂无已结束的对局统计"
       );
     } else {
+      // The most common loss round goes into a short tag in the card head.
       const peak = analyzeEliminationPeak(dist);
-      const conclusionHtml = peak.hasLoss
-        ? peak.start === peak.end
-          ? `<div class="elim-takeaway">你最常在第 <b>${peak.start}</b> 回合止步（共 <b>${peak.sum}</b> 局失败）</div>`
-          : `<div class="elim-takeaway">你最常在第 <b>${peak.start}–${peak.end}</b> 回合止步（共 <b>${peak.sum}</b> 局失败）</div>`
-        : `<div class="elim-takeaway clean">当前筛选下暂无失败止步记录，保持全胜</div>`;
-
-      elimBody = `
-        ${conclusionHtml}
-        <div id="chartOverviewElimination" class="ov-elim-chart"></div>
-      `;
+      if (peak.hasLoss) {
+        const where = peak.start === peak.end ? `R${peak.start}` : `R${peak.start}–${peak.end}`;
+        elimTag = `<span class="tag tag-loss">常止步 ${where} · ${peak.sum} 局</span>`;
+      }
+      elimBody = `<div id="chartOverviewElimination" class="ov-elim-chart"></div>`;
     }
 
     const tt = data.tier_timing && typeof data.tier_timing === "object" ? data.tier_timing : null;
     const winSample = Number((tt && tt.sample && tt.sample.wins) || 0);
     const lossSample = Number((tt && tt.sample && tt.sample.losses) || 0);
     const totalSample = winSample + lossSample;
-    const sampleBadge =
-      totalSample > 0
-        ? `<span class="tag" title="胜局 ${winSample} 局 · 败局 ${lossSample} 局">本地 ${totalSample} 局</span>`
-        : '<span class="tag">本地 0 局</span>';
-
     let tierBody = "";
     if (!tt || totalSample === 0 || !Array.isArray(tt.curve) || tt.curve.length === 0) {
       tierBody = emptyBlockHtml(
@@ -539,58 +531,7 @@
         "本地采集逐回合商店等级后展示胜局与败局的升本曲线对比"
       );
     } else {
-      const lowSample = totalSample < 3;
-      const reachRows = (Array.isArray(tt.reach) ? tt.reach : [])
-        .map((r) => {
-          const wVal = r.win_avg_round != null ? `R${Number(r.win_avg_round).toFixed(1)}` : "—";
-          const lVal = r.loss_avg_round != null ? `R${Number(r.loss_avg_round).toFixed(1)}` : "—";
-          let deltaHtml = '<span class="reach-muted">—</span>';
-          if (r.win_avg_round != null && r.loss_avg_round != null) {
-            const diff = Number(r.loss_avg_round) - Number(r.win_avg_round);
-            if (Math.abs(diff) < 0.05) {
-              deltaHtml = '<span class="reach-muted">持平</span>';
-            } else if (diff > 0) {
-              deltaHtml = `<span class="reach-win">快 ${diff.toFixed(1)} 回合</span>`;
-            } else {
-              deltaHtml = `<span class="reach-loss">慢 ${Math.abs(diff).toFixed(1)} 回合</span>`;
-            }
-          }
-          return `
-            <tr>
-              <td>${r.tier} 本</td>
-              <td class="${r.win_avg_round != null ? "reach-win" : "reach-muted"}">${wVal}</td>
-              <td class="${r.loss_avg_round != null ? "reach-loss" : "reach-muted"}">${lVal}</td>
-              <td>${deltaHtml}</td>
-            </tr>
-          `;
-        })
-        .join("");
-
-      tierBody = `
-        <div class="tier-timing-body${lowSample ? " is-low-sample" : ""}">
-          ${
-            lowSample
-              ? `<div class="tier-low-banner">本地样本少于 3 局（当前 ${totalSample} 局：${winSample}胜 ${lossSample}负），数据仅供参考</div>`
-              : ""
-          }
-          <div id="chartOverviewTierTiming" class="ov-tier-chart"></div>
-          ${
-            reachRows
-              ? `<table class="reach-table">
-                   <thead>
-                     <tr>
-                       <th>目标等级</th>
-                       <th>胜局均到达</th>
-                       <th>败局均到达</th>
-                       <th>节奏差</th>
-                     </tr>
-                   </thead>
-                   <tbody>${reachRows}</tbody>
-                 </table>`
-              : ""
-          }
-        </div>
-      `;
+      tierBody = `<div class="tier-timing-body"><div id="chartOverviewTierTiming" class="ov-tier-chart"></div></div>`;
     }
 
     return `
@@ -601,6 +542,7 @@
               <h2>止步回合分布</h2>
             </div>
             <div class="legend-inline">
+              ${elimTag}
               <span><i style="background:var(--loss)"></i>败局</span>
               <span><i style="background:var(--win)"></i>胜局</span>
             </div>
@@ -612,7 +554,10 @@
             <div class="card-title-group">
               <h2>升本节奏对比</h2>
             </div>
-            ${sampleBadge}
+            <div class="legend-inline">
+              <span><i style="background:var(--loss)"></i>败局</span>
+              <span><i style="background:var(--win)"></i>胜局</span>
+            </div>
           </div>
           ${tierBody}
         </div>
