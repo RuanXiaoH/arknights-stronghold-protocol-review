@@ -408,6 +408,20 @@
       .filter((r) => r.rows.length);
   }
 
+  function covenantsAtRound(match, round) {
+    const row = (match.network?.rows || []).find((r) => r.number === round);
+    const names = match.network?.catalog?.bonds || {};
+    const stacked = {};
+    const plain = [];
+    for (const [id, b] of Object.entries(row?.shop?.battle_bonds || {})) {
+      if (!b.active) continue;
+      const name = names[id] || `盟约 #${id}`;
+      if (b.permanent > 0) stacked[name] = b.permanent;
+      else plain.push(name);
+    }
+    return { stacked, plain };
+  }
+
   function shortNumber(v) {
     const n = Number(v) || 0;
     if (n >= 1e8) return `${(n / 1e8).toFixed(2)}<small>亿</small>`;
@@ -446,14 +460,18 @@
     const earlier = current && current.round !== lastRound ? squadFromCapture(match, current.round) : [];
     const synced = !earlier.length && Array.isArray(match.final_squad) && match.final_squad.length > 0;
     const squad = earlier.length ? earlier : synced ? match.final_squad : squadFromCapture(match);
-    const finalCovs = Object.entries(match.final_covenants || {}).sort((a, b) => {
+    // An earlier boss round shows the covenants active at that round's battle start.
+    const roundCovs = earlier.length ? covenantsAtRound(match, current.round) : null;
+    const finalCovs = Object.entries(roundCovs ? roundCovs.stacked : match.final_covenants || {}).sort((a, b) => {
       if (a[0] === match.primary_covenant) return -1;
       if (b[0] === match.primary_covenant) return 1;
       return b[1] - a[1];
     });
-    const nonStack = Array.isArray(match.active_non_stack_covenants)
-      ? match.active_non_stack_covenants.filter(Boolean)
-      : [];
+    const nonStack = roundCovs
+      ? roundCovs.plain
+      : Array.isArray(match.active_non_stack_covenants)
+        ? match.active_non_stack_covenants.filter(Boolean)
+        : [];
     const boss = (match.boss_name || "").trim();
     const secretBoss = (match.secret_boss_name || "").trim();
 
@@ -593,7 +611,7 @@
 
     sec.innerHTML = `
       <div class="card-head">
-        <div class="card-title-group"><h2>最终阵容</h2></div>
+        <div class="card-title-group"><h2>${earlier.length ? `第 ${current.round} 回合阵容` : "最终阵容"}</h2></div>
         <div class="squad-head-tags">${headTags}</div>
       </div>
       ${squadHtml}
