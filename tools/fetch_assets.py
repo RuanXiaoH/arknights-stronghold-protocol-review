@@ -97,6 +97,19 @@ BOSS_ENEMIES: dict[str, str] = {
 }
 BOSS_ICON_URL = "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/enemy/{}.png"
 
+# Reserve operators can show up in the shop but are missing from the Skland character list.
+RESERVE_CHARS: dict[str, str] = {
+    "char_600_cpione": "预备干员-先锋",
+    "char_601_cguard": "预备干员-近卫",
+    "char_602_cdfend": "预备干员-重装",
+    "char_603_csnipe": "预备干员-狙击",
+    "char_604_ccast": "预备干员-术师",
+    "char_605_cmedic": "预备干员-医疗",
+    "char_606_csuppo": "预备干员-辅助",
+    "char_607_cspec": "预备干员-特种",
+}
+CHAR_AVATAR_URL = "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/avatar/{}.png"
+
 
 def build_asset_plan(
     cache_data: dict[str, Any],
@@ -145,6 +158,16 @@ def build_asset_plan(
         }
         if name and name not in char_by_name:
             char_by_name[name] = cid
+
+    for cid, name in RESERVE_CHARS.items():
+        if cid in chars_map:
+            continue
+        url = CHAR_AVATAR_URL.format(cid)
+        chars_map[cid] = {
+            "name": name, "avatar": queue(url, f"chars/{cid}.png"), "portrait": "",
+            "remote": url, "portraitRemote": "", "shopLevel": 0,
+        }
+        char_by_name.setdefault(name, cid)
 
     bonds_map: dict[str, dict[str, Any]] = {}
     for b in cache_data.get("bonds") or []:
