@@ -1511,3 +1511,13 @@ td .dash { color: var(--muted); }
 /* ---------- 精锐装备：黄色边框代替「精锐」字样 ---------- */
 .gi-item.is-elite { box-shadow: 0 0 0 1px var(--accent); }
 .lineup-item.is-elite { border-color: var(--accent); color: var(--text); }
+
+.rr-seen { margin-top: 10px; }
+.rr-seen > summary { cursor: pointer; font-size: 12px; color: var(--text-2); list-style: none; padding: 4px 0; }
+.rr-seen > summary::-webkit-details-marker { display: none; }
+.rr-seen > summary::before { content: "▸"; display: inline-block; width: 12px; color: var(--muted); }
+.rr-seen[open] > summary::before { content: "▾"; }
+.rr-seen > summary small { margin-left: 6px; color: var(--muted); }
+.rr-seen .rr-ops { margin-top: 6px; }
+.rr-op.is-passed { opacity: .45; }
+.rr-op.is-passed:hover { opacity: 1; }

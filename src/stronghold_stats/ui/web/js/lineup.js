@@ -84,27 +84,54 @@
   function shopHtml(row, n) {
     const actions = row.shop?.actions || [];
     if (!actions.length) return '<div class="rr-empty">没有记录到商店操作</div>';
-    const items = [];
-    const refresh = {paid: 0, paidCost: 0, free: 0};
+    const groups = new Map();
+    const refresh = {paid: 0, free: 0};
     let upgrade = 0;
     for (const a of actions) {
-      if (a.kind === "refresh") { refresh.paid++; refresh.paidCost -= a.delta ?? 0; continue; }
+      if (a.kind === "refresh") { refresh.paid++; continue; }
       if (a.kind === "free") { refresh.free++; continue; }
       if (a.kind === "upgrade") { upgrade -= a.delta ?? 0; continue; }
       if (a.code == null || !["buy", "sell", "pick"].includes(a.kind)) continue;
-      const label = {buy: "买", sell: "卖", pick: "选"}[a.kind];
-      const price = a.kind === "buy" ? (a.cost || -a.delta) + "G" : a.kind === "sell" && a.delta > 0 ? "+" + a.delta + "G" : "";
-      const icon = a.code >= 312 ? equipIcon(n.product(a.code), 30) : unitIcon(a.code, n, 30);
-      items.push(`<span class="rr-op is-${a.kind}">${icon}<i>${label}</i>${price ? `<small>${price}</small>` : ""}</span>`);
+      const key = a.kind + ":" + a.code;
+      if (groups.has(key)) groups.get(key).count++;
+      else groups.set(key, {kind: a.kind, code: a.code, count: 1});
     }
+    // Same operation on the same piece is merged; buys first, then picks, then sells.
+    const order = {buy: 0, pick: 1, sell: 2};
+    const items = [...groups.values()].sort((x, y) => order[x.kind] - order[y.kind]).map(g => {
+      const label = {buy: "买", sell: "卖", pick: "选"}[g.kind];
+      const icon = g.code >= 312 ? equipIcon(n.product(g.code), 30) : unitIcon(g.code, n, 30);
+      return `<span class="rr-op is-${g.kind}">${icon}<i>${label}</i>${g.count > 1 ? `<small>×${g.count}</small>` : ""}</span>`;
+    });
+    const seen = shelfHtml(row, n, groups);
     const chips = [];
-    if (refresh.paid) chips.push(`<span class="rr-chip">付费刷新 ×${refresh.paid}<small>${refresh.paidCost}G</small></span>`);
+    if (refresh.paid) chips.push(`<span class="rr-chip">付费刷新 ×${refresh.paid}</span>`);
     if (refresh.free) chips.push(`<span class="rr-chip">免费刷新 ×${refresh.free}</span>`);
     if (upgrade) chips.push(`<span class="rr-chip is-tier">升本<small>${upgrade}G</small></span>`);
     const unknown = actions.filter(a => a.kind === "unknown").length;
     if (unknown) chips.push(`<span class="rr-chip is-dim">${unknown} 笔待核对</span>`);
     return (items.length ? `<div class="rr-ops">${items.join("")}</div>` : "") +
-      (chips.length ? `<div class="rr-chips">${chips.join("")}</div>` : "");
+      (chips.length ? `<div class="rr-chips">${chips.join("")}</div>` : "") + seen;
+  }
+
+  // Everything the shop offered this round, de-duplicated; folded by default to keep the panel short.
+  function shelfHtml(row, n, groups) {
+    const seen = new Map();
+    for (const shelf of row.shop?.shelves || []) {
+      for (const g of shelf.goods || []) {
+        if (g.code == null) continue;
+        seen.set(g.code, (seen.get(g.code) || 0) + 1);
+      }
+    }
+    if (!seen.size) return "";
+    const taken = code => groups.has("buy:" + code) || groups.has("pick:" + code);
+    const list = [...seen.entries()].sort(([a], [b]) => Number(taken(b)) - Number(taken(a)) || (a >= 312) - (b >= 312) || a - b);
+    const shelves = (row.shop?.shelves || []).length;
+    return `<details class="rr-seen"><summary>本回合刷到的商品 <small>${seen.size} 种 · ${shelves} 次货架</small></summary>
+      <div class="rr-ops">${list.map(([code, count]) => {
+        const icon = code >= 312 ? equipIcon(n.product(code), 30) : unitIcon(code, n, 30);
+        return `<span class="rr-op${taken(code) ? " is-taken" : " is-passed"}">${icon}${count > 1 ? `<small>×${count}</small>` : ""}</span>`;
+      }).join("")}</div></details>`;
   }
 
   // Battle-start covenants only; per-round growth lives in the trend chart above.
