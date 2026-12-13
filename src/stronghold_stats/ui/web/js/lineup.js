@@ -1,21 +1,25 @@
 (() => {
   "use strict";
-  // Battle-start lineup from network captures: board cells, bench, loose equipment,
-  // plus the round's special event. Only the formation at fight start, no movement replay.
+  // Round review for network captures: one panel per round with the battle-start lineup,
+  // the round's numbers, shop operations as icons, covenant changes and events.
+  // Only the formation at fight start is shown, never a movement replay.
   const {escapeHtml, gameIcon} = window.SH.core;
+  let api = null;
 
   function names(report) {
     const cat = report?.catalog || {};
     const products = cat.products || {};
-    const units = cat.units || {};
-    const events = cat.events || {};
     const product = code => products[code] ?? (code >= 312 ? "装备 #" : "干员 #") + code;
-    return {product, units, events};
+    return {product, units: cat.units || {}, events: cat.events || {}, bonds: cat.bonds || {}};
   }
 
-  function equipIcon(name) {
-    const base = name.replace(/^精锐/, "");
-    return gameIcon("item", base, 18, {name, tooltip: true});
+  const baseItem = name => name.replace(/^精锐/, "");
+  const equipIcon = (name, size = 18) => gameIcon("item", baseItem(name), size, {name, tooltip: true});
+
+  function unitIcon(code, n, size) {
+    const info = n.units[code];
+    const name = info?.name ?? n.product(code);
+    return gameIcon("char", info?.char_id || name, size, {name, upgraded: !!info?.elite, tooltip: true});
   }
 
   function unitHtml(u, n, compact) {
@@ -26,14 +30,14 @@
     const tip = `<div class="tip-head"><b>${escapeHtml(name)}</b>${elite ? '<span class="tip-sub">精锐</span>' : ""}</div>` +
       (equips.length ? `<div class="tip-body">装备：${equips.map(escapeHtml).join(" / ")}</div>` : "");
     return `<div class="squad-unit lineup-unit${elite ? " is-upgraded" : ""}${compact ? " is-compact" : ""}" data-tip-html="${escapeHtml(tip)}">
-      ${gameIcon("char", info?.char_id || name, compact ? 36 : 46, {name, upgraded: elite, tooltip: false})}
+      ${gameIcon("char", info?.char_id || name, compact ? 34 : 46, {name, upgraded: elite, tooltip: false})}
       <div class="squad-unit-name">${escapeHtml(name)}</div>
-      ${equips.length ? `<div class="squad-equips">${equips.map(equipIcon).join("")}</div>` : ""}
+      ${equips.length ? `<div class="squad-equips">${equips.map(e => equipIcon(e)).join("")}</div>` : ""}
     </div>`;
   }
 
   function boardHtml(board, n) {
-    if (!board.length) return '<div class="snapshot-placeholder">开战时场上没有干员</div>';
+    if (!board.length) return '<div class="rr-empty">开战时场上没有干员</div>';
     const rows = board.map(u => u.row), cols = board.map(u => u.col);
     const r0 = Math.min(...rows), r1 = Math.max(...rows);
     const c0 = Math.min(...cols), c1 = Math.max(...cols);
@@ -48,82 +52,185 @@
     return `<div class="lineup-board" style="grid-template-columns:repeat(${c1 - c0 + 1},72px)">${cells.join("")}</div>`;
   }
 
+  function tile(label, value, cls = "") {
+    const dim = value == null || value === "";
+    return `<div class="rr-tile${dim ? " dim" : ""}${cls ? " " + cls : ""}"><span>${label}</span><b>${dim ? "—" : value}</b></div>`;
+  }
+
+  function numbersHtml(row, coop) {
+    const s = row.shop || {};
+    const tier = s.opening_tier != null && s.tier != null && s.tier !== s.opening_tier
+      ? `${s.opening_tier}<i>→</i>${s.tier}` : s.tier ?? s.opening_tier;
+    const tiles = [
+      tile("开场资金", s.opening != null ? s.opening + "<em>G</em>" : null),
+      tile("开战余额", s.closing != null ? s.closing + "<em>G</em>" : null),
+      tile("商店等级", tier != null ? tier + "<em>本</em>" : null, "is-tier"),
+    ];
+    if (!row.boss) {
+      tiles.push(tile("自己漏怪", row.leaked, row.leaked > 0 ? "is-leak" : ""));
+      if (coop) {
+        tiles.push(tile("帮队友兜怪", row.assist_kills, row.assist_kills > 0 ? "is-cover" : ""));
+        tiles.push(tile("队友救回", row.rescued, row.rescued > 0 ? "is-cover" : ""));
+      }
+      tiles.push(tile("扣血", row.hp_cost, row.hp_cost > 0 ? "is-leak" : ""));
+    }
+    tiles.push(tile("剩余生命", row.hp_after));
+    return `<div class="rr-tiles">${tiles.join("")}</div>`;
+  }
+
+  function shopHtml(row, n) {
+    const actions = row.shop?.actions || [];
+    if (!actions.length) return '<div class="rr-empty">没有记录到商店操作</div>';
+    const items = [];
+    const refresh = {paid: 0, paidCost: 0, free: 0};
+    let upgrade = 0;
+    for (const a of actions) {
+      if (a.kind === "refresh") { refresh.paid++; refresh.paidCost -= a.delta ?? 0; continue; }
+      if (a.kind === "free") { refresh.free++; continue; }
+      if (a.kind === "upgrade") { upgrade -= a.delta ?? 0; continue; }
+      if (a.code == null || !["buy", "sell", "pick"].includes(a.kind)) continue;
+      const label = {buy: "买", sell: "卖", pick: "选"}[a.kind];
+      const price = a.kind === "buy" ? (a.cost || -a.delta) + "G" : a.kind === "sell" && a.delta > 0 ? "+" + a.delta + "G" : "";
+      const icon = a.code >= 312 ? equipIcon(n.product(a.code), 30) : unitIcon(a.code, n, 30);
+      items.push(`<span class="rr-op is-${a.kind}">${icon}<i>${label}</i>${price ? `<small>${price}</small>` : ""}</span>`);
+    }
+    const chips = [];
+    if (refresh.paid) chips.push(`<span class="rr-chip">付费刷新 ×${refresh.paid}<small>${refresh.paidCost}G</small></span>`);
+    if (refresh.free) chips.push(`<span class="rr-chip">免费刷新 ×${refresh.free}</span>`);
+    if (upgrade) chips.push(`<span class="rr-chip is-tier">升本<small>${upgrade}G</small></span>`);
+    const unknown = actions.filter(a => a.kind === "unknown").length;
+    if (unknown) chips.push(`<span class="rr-chip is-dim">${unknown} 笔待核对</span>`);
+    return (items.length ? `<div class="rr-ops">${items.join("")}</div>` : "") +
+      (chips.length ? `<div class="rr-chips">${chips.join("")}</div>` : "");
+  }
+
+  function bondsHtml(row, prev, n) {
+    const now = row.shop?.battle_bonds || {};
+    const before = prev?.shop?.battle_bonds || {};
+    const list = Object.entries(now)
+      .filter(([, b]) => b.permanent > 0 || b.active)
+      .map(([id, b]) => ({id, b, gain: b.permanent - (before[id]?.permanent ?? 0)}))
+      .sort((x, y) => Number(y.b.active) - Number(x.b.active) || y.b.permanent - x.b.permanent);
+    if (!list.length) return "";
+    return `<div class="rr-bonds">${list.map(({id, b, gain}) => {
+      const name = n.bonds[id] || "盟约 #" + id;
+      return `<span class="rr-bond${b.active ? "" : " is-off"}">
+        ${gameIcon("bond", name, 30, {stack: b.permanent || "", active: b.active, tooltip: true})}
+        <span>${escapeHtml(name)}${gain > 0 ? `<em>+${gain}</em>` : ""}</span></span>`;
+    }).join("")}</div>`;
+  }
+
   function eventHtml(row, n) {
     const parts = [];
     const ev = row.shop?.event;
     if (ev) {
       const title = n.events[ev.id] || "特殊事件";
       const label = key => escapeHtml(n.events[key] || key);
-      const choice = ev.choice ? `<b class="num-cover">${label(ev.choice)}</b>` : "未记录到选择";
+      const choice = ev.choice ? `<b>${label(ev.choice)}</b>` : "未记录到选择";
       const rest = ev.options.filter(k => k !== ev.choice).map(label);
-      parts.push(`<div class="lineup-line"><span>${escapeHtml(title)}</span>${choice}` +
-        (rest.length ? `<small>其他选项：${rest.join("、")}</small>` : "") + "</div>");
+      parts.push(`<div class="lineup-line"><span class="rr-key">${escapeHtml(title)}</span>${choice}` +
+        (rest.length ? `<small>未选：${rest.join("、")}</small>` : "") + "</div>");
     }
     const picks = (row.shop?.actions || []).filter(a => a.kind === "pick").length;
-    if (picks) parts.push(`<div class="lineup-line"><span>免费三选一</span><b>${picks} 次</b>` +
+    if (picks) parts.push(`<div class="lineup-line"><span class="rr-key">免费三选一</span><b>${picks} 次</b>` +
       "<small>精锐后触发，二重奏可能连选两次，不等于精锐次数</small></div>");
-    if (row.shop?.expected_bounty) parts.push(`<div class="lineup-line"><span>悬赏奖励</span>` +
+    if (row.shop?.expected_bounty) parts.push(`<div class="lineup-line"><span class="rr-key">悬赏奖励</span>` +
       `<b>+${row.shop.expected_bounty} G</b><small>上回合击倒悬赏目标，按规则推算，已含在本回合开场资金</small></div>`);
     return parts.join("");
   }
 
-  function roundHtml(row, n) {
-    const L = row.shop.lineup;
-    const elites = L.board.filter(u => n.units[u.code]?.elite).length;
-    const equipped = L.board.reduce((s, u) => s + u.equipment.length, 0);
-    const bench = L.bench.length
-      ? `<div class="lineup-bench">${L.bench.map(u => unitHtml(u, n, true)).join("")}</div>`
-      : '<small class="lineup-muted">备战席为空或本回合未下发</small>';
-    const spare = L.spare.length
-      ? `<div class="lineup-spare">${L.spare.map(e => {
+  function group(title, body) {
+    return body ? `<div class="rr-group"><div class="rd-group-title"><span>${title}</span></div>${body}</div>` : "";
+  }
+
+  function roundHtml(rows, index, n, coop) {
+    const row = rows[index], prev = rows[index - 1];
+    const L = row.shop?.lineup;
+    const left = L ? `
+        <div class="lineup-field">${boardHtml(L.board, n)}</div>
+        ${group("备战席", L.bench.length ? `<div class="lineup-bench">${L.bench.map(u => unitHtml(u, n, true)).join("")}</div>` : "")}
+        ${group("未装备的道具", L.spare.length ? `<div class="lineup-spare">${L.spare.map(e => {
           const name = n.product(e.code);
           return `<span class="lineup-item">${equipIcon(name)}${escapeHtml(name)}</span>`;
-        }).join("")}</div>`
-      : '<small class="lineup-muted">无</small>';
-    const events = eventHtml(row, n);
-    return `<div class="lineup-summary">
-        <span>上场 <b>${L.board.length}</b></span><span>精锐 <b>${elites}</b></span>
-        <span>携带装备 <b>${equipped}</b></span>${row.boss ? '<span class="tag">Boss 回合</span>' : ""}
-      </div>
-      <div class="lineup-body">
-        <div class="lineup-field">${boardHtml(L.board, n)}</div>
-        <div class="lineup-side">
-          <div class="rd-group-title"><span>备战席</span></div>${bench}
-          <div class="rd-group-title"><span>未装备的道具</span></div>${spare}
-          ${events ? `<div class="rd-group-title"><span>事件与奖励</span></div>${events}` : ""}
+        }).join("")}</div>` : "")}`
+      : '<div class="rr-empty">本回合没有开战阵容数据，重新导入录制文件后显示</div>';
+    const elites = L ? L.board.filter(u => n.units[u.code]?.elite).length : null;
+    const tags = [
+      row.boss ? '<span class="tag">Boss 回合</span>' : "",
+      L ? `<span class="tag">上场 ${L.board.length} · 精锐 ${elites}</span>` : "",
+      row.shop?.event ? `<span class="tag ok">${escapeHtml(n.events[row.shop.event.id] || "特殊事件")}</span>` : "",
+      row.shop && row.shop.difference !== 0 ? '<span class="tag tag-warn">资金待核对</span>' : "",
+    ].join("");
+    return `<div class="rr-head"><h3>第 ${row.number} 回合</h3>${tags}</div>
+      <div class="rr-body">
+        <div class="rr-left">${group("开战阵容", left)}</div>
+        <div class="rr-right">
+          ${numbersHtml(row, coop)}
+          ${group("商店操作", row.shop ? shopHtml(row, n) : "")}
+          ${group("开战盟约", bondsHtml(row, prev, n))}
+          ${group("事件与奖励", eventHtml(row, n))}
         </div>
       </div>`;
   }
 
-  function render(root, report) {
-    const rows = (report?.rows || []).filter(r => r.shop?.lineup);
-    root.classList.toggle("hidden", !rows.length);
-    root.replaceChildren();
-    if (!rows.length) return;
-    const n = names(report);
-    let current = rows.at(-1).number;
-    root.innerHTML = `<div class="card-head"><div class="card-title-group">
-        <h2>开战阵容</h2><span class="tag ok">抓包 · 开战瞬间</span></div>
-        <small>只记录每回合开战时的站位与装备，不回放过程</small></div>
-      <div class="round-strip lineup-strip">${rows.map(r => {
-        const ev = r.shop.event ? '<span class="rc-marks"><i style="background:var(--accent)"></i></span>' : "";
-        return `<button type="button" class="round-chip" data-round="${r.number}"><span class="rc-num">${r.number}</span>${ev}</button>`;
-      }).join("")}</div>
-      <div class="lineup-round"></div>
-      <p class="ledger-note">格子按协议里的行列坐标排列，方向尚未与游戏画面逐一核对。带色条的回合有特殊事件。</p>`;
-    const body = root.querySelector(".lineup-round");
-    const select = number => {
-      current = number;
-      root.querySelectorAll(".lineup-strip .round-chip").forEach(b =>
-        b.classList.toggle("active", Number(b.dataset.round) === number));
-      body.innerHTML = roundHtml(rows.find(r => r.number === number), n);
-    };
-    root.querySelector(".lineup-strip").addEventListener("click", e => {
-      const btn = e.target.closest(".round-chip");
-      if (btn) select(Number(btn.dataset.round));
-    });
-    select(current);
+  function marks(row) {
+    const s = row.shop || {};
+    const m = [];
+    if (s.tier != null && s.opening_tier != null && s.tier > s.opening_tier) m.push("var(--tier)");
+    if (row.leaked > 0) m.push("var(--leak)");
+    if (s.event) m.push("var(--accent)");
+    return m.length ? `<span class="rc-marks">${m.map(c => `<i style="background:${c}"></i>`).join("")}</span>` : "";
   }
 
-  window.SH.lineup = {render};
+  function render(root, match) {
+    const report = match?.network;
+    const rows = report?.rows || [];
+    root.classList.toggle("hidden", !rows.length);
+    root.replaceChildren();
+    api = null;
+    if (!rows.length) return;
+    const n = names(report);
+    const coop = match.mode === "coop";
+    root.innerHTML = `<div class="section-title-main"><h2>回合细节复盘</h2><span class="section-rule"></span>
+        <small>开战瞬间的站位与装备，不回放过程</small></div>
+      <div class="card rr-card">
+        <div class="round-strip-wrap">
+          <button class="icon-btn rr-prev" type="button" aria-label="上一回合"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+          <div class="round-strip rr-strip">${rows.map(r =>
+            `<button type="button" class="round-chip" data-round="${r.number}"><span class="rc-num">${r.number}</span>${marks(r)}</button>`).join("")}</div>
+          <button class="icon-btn rr-next" type="button" aria-label="下一回合"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+        </div>
+        <div class="round-legend">
+          <span><i style="background:var(--tier)"></i>升本</span>
+          <span><i style="background:var(--leak)"></i>有漏怪</span>
+          <span><i style="background:var(--accent)"></i>特殊事件</span>
+        </div>
+        <div class="rr-round"></div>
+        <p class="ledger-note">格子按协议里的行列坐标排列，方向尚未与游戏画面逐一核对。</p>
+      </div>`;
+    const body = root.querySelector(".rr-round");
+    const strip = root.querySelector(".rr-strip");
+    let index = rows.length - 1;
+    const select = (i, scroll) => {
+      index = Math.max(0, Math.min(rows.length - 1, i));
+      strip.querySelectorAll(".round-chip").forEach((b, k) => b.classList.toggle("active", k === index));
+      const chip = strip.children[index];
+      strip.scrollLeft = chip.offsetLeft - strip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
+      body.innerHTML = roundHtml(rows, index, n, coop);
+      if (scroll) root.scrollIntoView({behavior: "smooth", block: "start"});
+    };
+    strip.addEventListener("click", e => {
+      const btn = e.target.closest(".round-chip");
+      if (btn) select([...strip.children].indexOf(btn));
+    });
+    root.querySelector(".rr-prev").addEventListener("click", () => select(index - 1));
+    root.querySelector(".rr-next").addEventListener("click", () => select(index + 1));
+    select(index);
+    api = {select: number => {
+      const i = rows.findIndex(r => r.number === number);
+      if (i >= 0) select(i, true);
+    }};
+  }
+
+  window.SH.lineup = {render, select: number => api?.select(number)};
 })();

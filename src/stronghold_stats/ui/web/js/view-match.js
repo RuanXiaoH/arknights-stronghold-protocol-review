@@ -332,13 +332,10 @@
 
     const hasRounds = Array.isArray(match.rounds) && match.rounds.length > 0;
 
-    renderNetworkReview(match.network);
-    window.SH.lineup.render(el("networkLineup"), match.network);
-    window.SH.ledger.render(el("networkLedger"), match.network);
     const summary = window.SH.networkTrends.render(el("networkTrends"), match);
+    window.SH.lineup.render(el("networkRounds"), match);
     renderHero(match, summary);
     renderFinalSquad(match);
-    renderDamageStats(match);
     renderConfig(match);
     el("matchConfig").classList.toggle("hidden", !!match.network &&
       ![match.opening_covenants, match.banned_core_covenants, match.banned_extra_covenants].some(x => x?.length));
@@ -346,7 +343,8 @@
 
     const bundleEl = el("localRoundsBundle");
     const noticeEl = el("noRoundsNotice");
-    if (bundleEl) bundleEl.classList.toggle("hidden", !hasRounds);
+    // Captured matches use the network round review instead of the screenshot rounds.
+    if (bundleEl) bundleEl.classList.toggle("hidden", !hasRounds || !!match.network);
     if (noticeEl) {
       noticeEl.classList.toggle("hidden", hasRounds || !!match.network);
       if (!hasRounds) {
@@ -359,8 +357,8 @@
       }
     }
 
-    if (hasRounds) {
-      if (!match.network) renderCharts(match);
+    if (hasRounds && !match.network) {
+      renderCharts(match);
       renderRoundStrip(match);
       renderRoundTable(match);
     }
@@ -369,7 +367,6 @@
   }
 
   const defenseFields = ["leaked", "assist_kills", "rescued", "remaining", "hp_cost"];
-  const defenseLabels = ["自战漏怪", "帮队友兜怪", "队友救回", "最终漏怪", "扣血"];
 
   function defenseTotals(report) {
     const regular = report.rows.filter(r => !r.boss);
@@ -377,98 +374,44 @@
       ? regular.reduce((sum, r) => sum + r[k], 0) : null);
   }
 
-  function renderNetworkReview(report) {
-    const card = el("networkReview");
-    card.classList.toggle("hidden", !report);
-    if (!report) return;
-    const rows = report.rows.map(r => {
-      const cells = [...defenseFields, "hp_after"].map((k, i) => {
-        const color = r[k] > 0 && i < 5 ? (i === 1 || i === 2 ? "num-cover" : "num-leak") : "";
-        return `<td class="${color}">${r[k] ?? "—"}</td>`;
-      });
-      const boss = report.boss_wins.includes(r.number) ? "Boss 已击败" : "Boss";
-      return `<tr><td>R${r.number} ${r.boss ? boss : ""}</td>${cells.join("")}</tr>`;
-    });
-    card.innerHTML = `<div class="card-head"><div class="card-title-group">
-      <h2>逐回合防守</h2><span class="tag ok">抓包 · ${rows.length} 回合</span></div>
-      <small>${report.settled ? "" : "未收到结算 · "}${report.errors ? report.errors + " 条解码异常 · " : ""}— 表示缺测或不适用</small></div>
-      <div class="table-wrap"><table><thead><tr><th>回合</th>
-      ${defenseLabels.map(l => `<th>${l}</th>`).join("")}<th>剩余生命</th></tr></thead>
-      <tbody>${rows.join("")}</tbody></table></div>`;
-  }
-
   /* ============================================================
-   * Damage Statistics (Spec v2.1 B3 — hidden when empty)
+   * Final squad + Boss damage (damage bars sit under each operator)
    * ============================================================ */
-  function renderDamageStats(match) {
-    const sec = el("damageSection");
-    if (!sec) return;
+  function damageRows(match) {
     const raw = Array.isArray(match && match.damage_stats) ? match.damage_stats : [];
-    const rows = raw
+    return raw
       .filter((r) => r && typeof r === "object" && Number.isFinite(Number(r.damage)))
       .map((r) => ({
         char_id: String(r.char_id || ""),
         name: String(r.name || r.char_id || "未知"),
         damage: Math.max(0, Number(r.damage || 0)),
         dps: r.dps != null && Number.isFinite(Number(r.dps)) ? Number(r.dps) : null,
-      }))
-      .sort((a, b) => b.damage - a.damage);
+      }));
+  }
 
-    if (rows.length === 0) {
-      sec.classList.add("hidden");
-      sec.innerHTML = "";
-      return;
-    }
+  function shortNumber(v) {
+    const n = Number(v) || 0;
+    if (n >= 1e8) return `${(n / 1e8).toFixed(2)}<small>亿</small>`;
+    if (n >= 1e4) return `${(n / 1e4).toFixed(n >= 1e6 ? 0 : 1)}<small>万</small>`;
+    return Math.round(n).toLocaleString();
+  }
 
-    const squadAvatarMap = {};
-    for (const u of match.final_squad || []) {
-      if (!u || typeof u !== "object") continue;
-      if (u.char_id && u.avatar_url) squadAvatarMap[u.char_id] = u.avatar_url;
-      if (u.name && u.avatar_url) squadAvatarMap[u.name] = u.avatar_url;
-    }
-
-    const maxDmg = Math.max(1, rows[0].damage);
-    const totalDmg = rows.reduce((acc, r) => acc + r.damage, 0);
-    const hasDps = rows.some((r) => r.dps != null);
-
-    const listHtml = rows
-      .map((r, idx) => {
-        const isTop = idx === 0;
-        const barW = (r.damage / maxDmg) * 100;
-        const share = totalDmg > 0 ? `${((r.damage / totalDmg) * 100).toFixed(1)}%` : "—";
-        const avatar = gameIcon("char", r.char_id || r.name, 30, {
-          name: r.name,
-          remote: squadAvatarMap[r.char_id] || squadAvatarMap[r.name] || "",
-          tooltip: true,
-        });
-        const dpsHtml = hasDps
-          ? `<span class="damage-dps">${r.dps != null ? `DPS ${Math.round(r.dps).toLocaleString()}` : "—"}</span>`
-          : "";
-        return `
-          <div class="damage-row${hasDps ? " has-dps" : ""}">
-            ${avatar}
-            <span class="damage-name" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</span>
-            <div class="damage-bar-track">
-              <div class="damage-bar-fill${isTop ? " is-top" : ""}" style="width:${barW.toFixed(2)}%"></div>
-            </div>
-            <span class="damage-val${isTop ? " is-top" : ""}">${Math.round(r.damage).toLocaleString()}</span>
-            <span class="damage-pct">${share}</span>
-            ${dpsHtml}
-          </div>
-        `;
-      })
-      .join("");
-
-    sec.classList.remove("hidden");
-    sec.innerHTML = `
-      <div class="card-head">
-        <div class="card-title-group">
-          <h2>伤害统计</h2>
-        </div>
-        <span class="tag">全队 ${Math.round(totalDmg).toLocaleString()}</span>
-      </div>
-      <div class="damage-list">${listHtml}</div>
-    `;
+  // Capture-only matches have no Skland squad: rebuild it from the last battle-start lineup.
+  function squadFromCapture(match) {
+    const rows = match.network?.rows || [];
+    const last = [...rows].reverse().find((r) => r.shop?.lineup?.board?.length);
+    if (!last) return [];
+    const cat = match.network.catalog || {};
+    const units = cat.units || {}, products = cat.products || {};
+    return last.shop.lineup.board.map((u) => {
+      const info = units[u.code] || {};
+      return {
+        char_id: info.char_id || "",
+        name: info.name || products[u.code] || `干员 #${u.code}`,
+        is_upgraded: !!info.elite,
+        equips: u.equipment.map((code) => ({ name: products[code] || `装备 #${code}` })),
+      };
+    });
   }
 
   function renderFinalSquad(match) {
@@ -476,7 +419,8 @@
     if (!sec) return;
     sec.classList.remove("hidden");
 
-    const squad = Array.isArray(match.final_squad) ? match.final_squad : [];
+    const synced = Array.isArray(match.final_squad) && match.final_squad.length > 0;
+    const squad = synced ? match.final_squad : squadFromCapture(match);
     const finalCovs = Object.entries(match.final_covenants || {}).sort((a, b) => {
       if (a[0] === match.primary_covenant) return -1;
       if (b[0] === match.primary_covenant) return 1;
@@ -488,142 +432,132 @@
     const boss = (match.boss_name || "").trim();
     const secretBoss = (match.secret_boss_name || "").trim();
 
-    const upgradedCnt = squad.filter((u) => Boolean(u && (u.is_upgraded || u.elite))).length;
-    const headRight =
-      squad.length > 0
-        ? `<span class="tag">${squad.length} 名干员${upgradedCnt > 0 ? ` · ${upgradedCnt} 精锐` : ""}</span>`
-        : "";
+    // Damage, matched to squad members by char_id; the rest is listed apart.
+    const damage = damageRows(match);
+    const totalDmg = damage.reduce((acc, r) => acc + r.damage, 0);
+    const maxDmg = Math.max(1, ...damage.map((r) => r.damage));
+    const byChar = new Map(damage.filter((r) => r.char_id).map((r) => [r.char_id, r]));
+    const used = new Set();
+    const members = squad
+      .filter((u) => u && typeof u === "object")
+      .map((u) => {
+        const d = u.char_id && byChar.get(u.char_id);
+        if (d) used.add(d);
+        return { u, d };
+      });
+    if (damage.length) members.sort((a, b) => (b.d?.damage ?? -1) - (a.d?.damage ?? -1));
+    const extra = damage.filter((r) => !used.has(r));
 
-    const hasAny = Boolean(squad.length || finalCovs.length || nonStack.length || boss || secretBoss);
+    const upgradedCnt = squad.filter((u) => Boolean(u && (u.is_upgraded || u.elite))).length;
+    const headTags = [
+      squad.length ? `<span class="tag">${squad.length} 名干员${upgradedCnt > 0 ? ` · ${upgradedCnt} 精锐` : ""}</span>` : "",
+      !synced && squad.length ? '<span class="tag">取自最后一回合开战阵容</span>' : "",
+      totalDmg > 0 ? `<span class="tag ok">Boss 总伤害 ${Math.round(totalDmg).toLocaleString()}</span>` : "",
+    ].join("");
+
+    const hasAny = Boolean(squad.length || finalCovs.length || nonStack.length || boss || secretBoss || damage.length);
     if (!hasAny) {
       if (match.network) {
         sec.classList.add("hidden");
         return;
       }
       sec.innerHTML = `
-        <div class="card-head">
-          <div class="card-title-group">
-            <h2>最终阵容与首领</h2>
-          </div>
-        </div>
+        <div class="card-head"><div class="card-title-group"><h2>最终阵容</h2></div></div>
         ${emptyBlockHtml("", "暂无终局阵容与盟约数据", "同步森空岛记录后显示")}
       `;
       return;
     }
 
-    const squadHtml =
-      squad.length > 0
-        ? `<div class="squad-operators">${squad
-            .map((u) => {
-              if (!u || typeof u !== "object") return "";
-              const name = u.name || u.char_id || "未知";
-              const cid = u.char_id || name;
-              const tier = Number(u.chess_level || u.tier || 0);
-              const upgraded = Boolean(u.is_upgraded || u.elite);
-              const equips = Array.isArray(u.equips) ? u.equips : [];
-
-              const tipRows = [];
-              if (tier > 0) tipRows.push(`${tier} 阶干员${upgraded ? " · 精锐" : ""}`);
-              else if (upgraded) tipRows.push("精锐");
-              if (u.skill_name) tipRows.push(`技能：${escapeHtml(u.skill_name)}`);
-              if (u.module_name) tipRows.push(`模组：${escapeHtml(u.module_name)}`);
-              if (equips.length > 0) {
-                tipRows.push(`装备：${equips.map((e) => escapeHtml(e.name || "")).filter(Boolean).join(" / ")}`);
-              }
-              const tipHtml =
-                `<div class="tip-head"><b>${escapeHtml(name)}</b>${upgraded ? `<span class="tip-sub" style="color:${COLORS.accent}">精锐</span>` : ""}</div>` +
-                (tipRows.length ? `<div class="tip-body">${tipRows.join("<br>")}</div>` : "");
-
-              const equipIcons = equips
-                .slice(0, 3)
-                .map((eq) =>
-                  gameIcon("item", eq.name || eq.item_id || "", 18, {
-                    name: eq.name || "",
-                    remote: eq.icon_url || "",
-                    effect: eq.effect_desc || "",
-                    tooltip: true,
-                  })
-                )
-                .join("");
-
-              return `
-                <div class="squad-unit${upgraded ? " is-upgraded" : ""}" data-tip-html="${escapeHtml(tipHtml)}">
-                  ${gameIcon("char", cid, 54, {
-                    name,
-                    remote: u.avatar_url || "",
-                    shopLevel: tier,
-                    upgraded,
-                    tooltip: false,
-                  })}
-                  <div class="squad-unit-name">${escapeHtml(name)}</div>
-                  ${equipIcons ? `<div class="squad-equips">${equipIcons}</div>` : ""}
-                </div>
-              `;
-            })
-            .join("")}</div>`
+    const unitHtml = ({ u, d }) => {
+      const name = u.name || u.char_id || "未知";
+      const cid = u.char_id || name;
+      const tier = Number(u.chess_level || u.tier || 0);
+      const upgraded = Boolean(u.is_upgraded || u.elite);
+      const equips = Array.isArray(u.equips) ? u.equips : [];
+      const tipRows = [];
+      if (tier > 0) tipRows.push(`${tier} 阶干员${upgraded ? " · 精锐" : ""}`);
+      else if (upgraded) tipRows.push("精锐");
+      if (u.skill_name) tipRows.push(`技能：${escapeHtml(u.skill_name)}`);
+      if (u.module_name) tipRows.push(`模组：${escapeHtml(u.module_name)}`);
+      if (equips.length > 0) {
+        tipRows.push(`装备：${equips.map((e) => escapeHtml(e.name || "")).filter(Boolean).join(" / ")}`);
+      }
+      if (d) {
+        tipRows.push(`Boss 伤害：${Math.round(d.damage).toLocaleString()}（${((d.damage / totalDmg) * 100).toFixed(1)}%）`);
+        if (d.dps != null) tipRows.push(`DPS：${Math.round(d.dps).toLocaleString()}`);
+      }
+      const tipHtml =
+        `<div class="tip-head"><b>${escapeHtml(name)}</b>${upgraded ? `<span class="tip-sub" style="color:${COLORS.accent}">精锐</span>` : ""}</div>` +
+        (tipRows.length ? `<div class="tip-body">${tipRows.join("<br>")}</div>` : "");
+      const equipIcons = equips
+        .slice(0, 3)
+        .map((eq) =>
+          gameIcon("item", (eq.name || eq.item_id || "").replace(/^精锐/, ""), 18, {
+            name: eq.name || "",
+            remote: eq.icon_url || "",
+            effect: eq.effect_desc || "",
+            tooltip: true,
+          })
+        )
+        .join("");
+      const dmgHtml = damage.length
+        ? `<div class="squad-dmg${d && d.damage === maxDmg ? " is-top" : ""}">
+             <div class="squad-dmg-bar"><i style="width:${d ? ((d.damage / maxDmg) * 100).toFixed(1) : 0}%"></i></div>
+             <div class="squad-dmg-val">${d ? shortNumber(d.damage) : "—"}</div>
+             ${d && d.dps != null ? `<div class="squad-dmg-dps">DPS ${Math.round(d.dps).toLocaleString()}</div>` : ""}
+           </div>`
         : "";
+      return `
+        <div class="squad-unit${upgraded ? " is-upgraded" : ""}${damage.length ? " has-dmg" : ""}" data-tip-html="${escapeHtml(tipHtml)}">
+          ${gameIcon("char", cid, 54, { name, remote: u.avatar_url || "", shopLevel: tier, upgraded, tooltip: false })}
+          <div class="squad-unit-name">${escapeHtml(name)}</div>
+          <div class="squad-equips">${equipIcons}</div>
+          ${dmgHtml}
+        </div>
+      `;
+    };
+
+    const squadHtml = members.length ? `<div class="squad-operators">${members.map(unitHtml).join("")}</div>` : "";
+    const extraHtml = extra.length
+      ? `<div class="squad-dmg-extra">另计伤害：${extra
+          .map((r) => `${escapeHtml(r.name)} ${Math.round(r.damage).toLocaleString()}`)
+          .join("　·　")}</div>`
+      : "";
 
     const covsHtml =
       finalCovs.length > 0 || nonStack.length > 0
-        ? `
-          <div class="squad-sub-bar">
-            <div class="squad-covs-wrap">
-              <div class="squad-cov-group">
-                ${finalCovs
-                  .map(([name, stk]) => {
-                    const isPrim = name === match.primary_covenant;
-                    return `
-                      <div class="squad-cov-item${isPrim ? " is-primary" : ""}">
-                        ${gameIcon("bond", name, 34, { stack: stk, primary: isPrim, active: true })}
-                        <span class="squad-cov-name">${escapeHtml(name)}</span>
-                      </div>
-                    `;
-                  })
-                  .join("")}
-                ${nonStack
-                  .map(
-                    (name) => `
-                      <div class="squad-cov-item">
-                        ${gameIcon("bond", name, 34, { active: true })}
-                        <span class="squad-cov-name">${escapeHtml(name)}</span>
-                      </div>
-                    `
-                  )
-                  .join("")}
-              </div>
-            </div>
-          </div>
-        `
+        ? `<div class="squad-cov-group">
+            ${finalCovs
+              .map(([name, stk]) => {
+                const isPrim = name === match.primary_covenant;
+                return `<div class="squad-cov-item${isPrim ? " is-primary" : ""}">
+                    ${gameIcon("bond", name, 34, { stack: stk, primary: isPrim, active: true })}
+                    <span class="squad-cov-name">${escapeHtml(name)}</span></div>`;
+              })
+              .join("")}
+            ${nonStack
+              .map((name) => `<div class="squad-cov-item">${gameIcon("bond", name, 34, { active: true })}
+                  <span class="squad-cov-name">${escapeHtml(name)}</span></div>`)
+              .join("")}
+          </div>`
         : "";
-
     const bossHtml =
       boss || secretBoss
-        ? `
-          <div class="squad-boss-row">
-            ${
-              boss
-                ? `<div class="boss-pill"><span class="boss-pill-tag">首领</span><span>${escapeHtml(boss)}</span></div>`
-                : ""
-            }
-            ${
-              secretBoss
-                ? `<div class="boss-pill secret"><span class="boss-pill-tag">隐藏首领</span><span>${escapeHtml(secretBoss)}</span></div>`
-                : ""
-            }
-          </div>
-        `
+        ? `<div class="squad-boss-row">
+            ${boss ? `<div class="boss-pill"><span class="boss-pill-tag">首领</span><span>${escapeHtml(boss)}</span></div>` : ""}
+            ${secretBoss ? `<div class="boss-pill secret"><span class="boss-pill-tag">隐藏首领</span><span>${escapeHtml(secretBoss)}</span></div>` : ""}
+          </div>`
         : "";
+    const subBar = covsHtml || bossHtml ? `<div class="squad-sub-bar">${covsHtml}${bossHtml}</div>` : "";
 
     sec.innerHTML = `
       <div class="card-head">
-        <div class="card-title-group">
-          <h2>最终阵容与首领</h2>
-        </div>
-        ${headRight}
+        <div class="card-title-group"><h2>最终阵容</h2></div>
+        <div class="squad-head-tags">${headTags}</div>
       </div>
       ${squadHtml}
-      ${covsHtml}
-      ${bossHtml}
+      ${extraHtml}
+      ${subBar}
     `;
   }
 
@@ -834,12 +768,14 @@
     if (match.network && summary) {
       const [leaks, assists] = defenseTotals(match.network);
       const metric = (label, value, color) => ({label, value: value ?? "—", color, dim: value == null});
+      const damage = damageRows(match).reduce((acc, r) => acc + r.damage, 0);
+      const spent = match.skland_total_gold_spent ?? summary.spent;
       stats = [
         metric("自己漏怪", leaks, COLORS.leak),
         ...(match.mode === "coop" ? [metric("帮队友兜怪", assists, COLORS.cover)] : []),
-        metric("已确认消费 · G", summary.spent, COLORS.gold),
-        metric("刷新 · 付费 / 免费", summary.refresh, COLORS.refresh),
+        metric("整局消费 · G", spent, COLORS.gold),
         metric("最终商店等级", match.network.rows.at(-1)?.shop?.tier, COLORS.tier),
+        metric("Boss 总伤害", damage > 0 ? shortNumber(damage) : null, COLORS.accent),
       ];
     }
     el("heroStats").classList.toggle("solo-stats", stats.length === 4);
@@ -873,9 +809,9 @@
     container.innerHTML = items
       .map(
         (name) => `
-        <span class="icon-chip${banned ? " ban" : ""}">
-          ${gameIcon(kind, name, size, { name, banned: false, active: true, tooltip: true })}
-          <span class="icon-chip-name">${escapeHtml(name)}</span>
+        <span class="icon-chip${banned ? " ban" : ""}${opts.iconsOnly ? " icon-only" : ""}">
+          ${gameIcon(kind, name, size, { name, banned, active: true, tooltip: true })}
+          ${opts.iconsOnly ? "" : `<span class="icon-chip-name">${escapeHtml(name)}</span>`}
         </span>`
       )
       .join("");
@@ -883,8 +819,9 @@
 
   function renderConfig(match) {
     renderIconRow(el("openingCovenants"), match.opening_covenants, "bond", {
-      size: 26,
+      size: 28,
       banned: false,
+      iconsOnly: true,
       emptyText: "未录入",
     });
     const bannedCovs = [
@@ -892,9 +829,10 @@
       ...(match.banned_extra_covenants || []),
     ].filter(Boolean);
     renderIconRow(el("bannedCovenants"), bannedCovs, "bond", {
-      size: 26,
+      size: 28,
       banned: true,
-      emptyText: "无被 Ban 盟约",
+      iconsOnly: true,
+      emptyText: "无",
     });
   }
 
@@ -1629,7 +1567,7 @@
     loadMatchList,
     selectMatch,
     selectRound,
-    renderDamageStats,
+    renderFinalSquad,
     resize,
   };
 })();

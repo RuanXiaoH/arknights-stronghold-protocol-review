@@ -100,16 +100,9 @@
     update();
   }
 
-  function jump(target, number) {
-    const row = target === "defense"
-      ? document.querySelectorAll("#networkReview tbody tr")[number.index]
-      : document.querySelector(`#networkLedger [data-type="${target}"][data-round="${number.round}"]`);
-    if (!row) return;
-    const panel = row.closest("details");
-    if (panel) panel.open = true;
-    if (row.getAttribute("aria-expanded") === "false") row.click();
-    row.scrollIntoView({block:"center"});
-    row.closest("tr").animate([{backgroundColor:c.accentDim},{backgroundColor:"transparent"}], 1600);
+  // Charts jump to the round review panel below.
+  function jump(_target, number) {
+    window.SH.lineup?.select(number.round);
   }
 
   function render(root, match) {
@@ -130,7 +123,7 @@
     const refresh = spent == null ? null : count("refresh") + " / " + count("free");
     root.innerHTML = `<div class="section-title-main"><h2>逐回合走势</h2>
       <span class="tag ok">抓包 · ${rows.length} 回合</span><span class="section-rule"></span>
-      <small>点击曲线或柱子查看回合明细</small></div><div class="trend-grid"></div>`;
+      <small>点击图表跳到对应回合的细节复盘</small></div><div class="trend-grid"></div>`;
     const grid = root.lastElementChild;
     const series = (name, color, values, type="line", stack) => ({
       name, type, stack, data:values, color, symbol:"circle", symbolSize:6,
@@ -235,7 +228,9 @@
       label:{...quantityLabel,color:c.text},
     });
     const combined = plot(bonds.length ? "盟约成长" : "防守表现","defense",tracks,{growth:true,
-      extra:r => r.boss ? "Boss 回合不统计漏怪与兜怪" : ""});
+      extra:r => r.boss ? "Boss 回合不统计漏怪与兜怪"
+        : [r.hp_cost != null ? "扣血 "+r.hp_cost : "", r.hp_after != null ? "剩余生命 "+r.hp_after : ""]
+          .filter(Boolean).join(" · ")});
     if (combined && bonds.length) {
       const {card,chart} = combined;
       const picker = document.createElement("details");

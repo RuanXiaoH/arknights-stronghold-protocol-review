@@ -132,25 +132,6 @@
           </div>
 
           <div id="detailView" class="detail-view hidden">
-            <!-- 对局配置 -->
-            <section id="matchConfig" class="card config-card">
-              <div class="card-head">
-                <div class="card-title-group">
-                  <h2>对局配置</h2>
-                </div>
-              </div>
-              <dl class="config-list">
-                <div class="config-row">
-                  <dt>开局盟约</dt>
-                  <dd id="openingCovenants" class="icon-chip-row"></dd>
-                </div>
-                <div class="config-row">
-                  <dt>被 Ban 盟约</dt>
-                  <dd id="bannedCovenants" class="icon-chip-row"></dd>
-                </div>
-              </dl>
-            </section>
-
             <!-- 1. 总览 Hero -->
             <header id="hero" class="hero">
               <div id="heroWatermark" class="hero-watermark" aria-hidden="true"></div>
@@ -173,8 +154,31 @@
               <div id="heroStats" class="hero-stats"></div>
             </header>
 
+            <!-- 2. 对局配置 -->
+            <section id="matchConfig" class="card config-card">
+              <div class="card-head">
+                <div class="card-title-group">
+                  <h2>对局配置</h2>
+                </div>
+              </div>
+              <dl class="config-list">
+                <div class="config-row">
+                  <dt>开局盟约</dt>
+                  <dd id="openingCovenants" class="icon-chip-row"></dd>
+                </div>
+                <div class="config-row">
+                  <dt>被 Ban 盟约</dt>
+                  <dd id="bannedCovenants" class="icon-chip-row"></dd>
+                </div>
+              </dl>
+            </section>
+
+            <!-- 3. 最终阵容（含 Boss 伤害） -->
+            <section id="finalSquadSection" class="card squad-card hidden"></section>
+
+
             <section id="networkTrends" class="section hidden"></section>
-            <!-- 3. 逐回合走势（三轨纵向时间轴对齐） -->
+            <!-- 4. 逐回合走势（截图识别数据，三轨纵向时间轴对齐） -->
             <section class="section" id="snapshotTrends">
               <div class="section-title">
                 <div class="section-title-main">
@@ -218,15 +222,9 @@
               </div>
             </section>
 
-            <!-- 1.5 最终阵容 FINAL SQUAD -->
-            <section id="finalSquadSection" class="card squad-card hidden"></section>
 
-            <!-- 1.6 预留：伤害统计 DAMAGE（仅 damage_stats 非空时显示） -->
-            <section id="damageSection" class="card damage-card hidden"></section>
-
-            <section id="networkReview" class="card hidden"></section>
-            <section id="networkLineup" class="card lineup-card hidden"></section>
-            <section id="networkLedger" hidden></section>
+            <!-- 5. 回合细节复盘（抓包） -->
+            <section id="networkRounds" class="section rr-section hidden"></section>
             <section id="noRoundsNotice" class="card no-rounds-card hidden"></section>
 
             <!-- 本地逐回合统计包裹层 -->
@@ -311,7 +309,6 @@
   <script src="./js/store.js"></script>
   <script src="./js/router.js"></script>
   <script src="./js/view-overview.js"></script>
-  <script src="./js/ledger.js"></script>
   <script src="./js/network-trends.js"></script>
   <script src="./js/lineup.js"></script>
   <script src="./js/view-match.js"></script>
