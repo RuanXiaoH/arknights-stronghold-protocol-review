@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from stronghold_stats.models import MatchRecord, RoundRecord
+from stronghold_stats.models import NON_STACKING_COVENANTS, MatchRecord, RoundRecord
 from stronghold_stats.storage.capture_overview import capture_overview, operator_grab_rates
 
 MIN_OPERATOR_PICKS = 3
@@ -921,8 +921,9 @@ class MatchDatabase:
                 cbk["stacks"].append(int(stk))
 
             # Non-stacking covenants
+            # Older syncs also filed 0-layer stacking covenants here; keep only the real ones.
             for cov_name in m.active_non_stack_covenants or []:
-                if cov_name:
+                if cov_name in NON_STACKING_COVENANTS:
                     non_stack_counts[cov_name] = non_stack_counts.get(cov_name, 0) + 1
 
             # Bosses (normal & secret)

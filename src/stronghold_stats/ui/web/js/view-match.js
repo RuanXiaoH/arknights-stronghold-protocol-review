@@ -447,6 +447,9 @@
     });
   }
 
+  // Older Skland syncs filed 0-layer stacking covenants as non-stacking; only these four really are.
+  const NON_STACKING_COVENANTS = new Set(["绝技", "协防干员", "调和", "独行"]);
+
   function renderFinalSquad(match, pickRound) {
     const sec = el("finalSquadSection");
     if (!sec) return;
@@ -470,7 +473,7 @@
     const nonStack = roundCovs
       ? roundCovs.plain
       : Array.isArray(match.active_non_stack_covenants)
-        ? match.active_non_stack_covenants.filter(Boolean)
+        ? match.active_non_stack_covenants.filter((name) => NON_STACKING_COVENANTS.has(name))
         : [];
     const boss = (match.boss_name || "").trim();
     const secretBoss = (match.secret_boss_name || "").trim();

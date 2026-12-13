@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+# Covenants that activate without stacking layers (Skland lists them with layer 0).
+NON_STACKING_COVENANTS: frozenset[str] = frozenset({"绝技", "协防干员", "调和", "独行"})
+
 
 @dataclass(slots=True)
 class RoundRecord:

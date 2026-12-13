@@ -216,6 +216,8 @@ def test_parse_skland_record_boss_map_non_stack_and_binary_upgrade():
             {"bondId": "visiShip", "activate": 1, "layer": 193},
             {"bondId": "suntShip", "activate": 1, "layer": 0},
             {"bondId": "maniShip", "activate": 1, "layer": 0},
+            # An active stacking covenant with 0 layers is not a non-stacking covenant.
+            {"bondId": "victoriaShip", "activate": 1, "layer": 0},
         ],
         "chessSquad": [
             {
@@ -529,3 +531,4 @@ def test_elite_equip_maps_to_base_item_and_is_flagged():
     elite = [e for e in equips if e["elite"]]
     assert elite and all(e["item_id"].endswith("_e_b") for e in elite)
     assert all(not e["name"].startswith("chess_item") for e in elite)
+

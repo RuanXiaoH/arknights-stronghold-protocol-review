@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from stronghold_stats.models import MatchRecord
+from stronghold_stats.models import NON_STACKING_COVENANTS
 from stronghold_stats.storage.db import MatchDatabase
 
 DIFFICULTY_MAP: dict[str, str] = {
@@ -44,9 +45,7 @@ BOSS_NAME_MAP: dict[str, str] = {
 NON_STACKING_BOND_IDS: frozenset[str] = frozenset(
     {"suntShip", "emptyShip", "maniShip", "soloShip"}
 )
-NON_STACKING_BOND_NAMES: frozenset[str] = frozenset(
-    {"绝技", "协防干员", "调和", "独行"}
-)
+NON_STACKING_BOND_NAMES = NON_STACKING_COVENANTS
 
 
 def _truthy(val: Any) -> bool:
@@ -307,7 +306,9 @@ def parse_skland_record(
             or bond_name in NON_STACKING_BOND_NAMES
             or _truthy(bond_meta.get("noStack"))
         )
-        if is_non_stack or (layer <= 0 and _truthy(bond.get("activate"))):
+        # Only genuinely non-stacking covenants go here; a stacking covenant that is active
+        # with 0 layers is still a stacking covenant (it used to be misfiled as non-stacking).
+        if is_non_stack:
             if bond_name not in active_non_stack:
                 active_non_stack.append(bond_name)
             continue
