@@ -1,10 +1,12 @@
 # 卫戍协议 · 赛后复盘统计工具
 
+**Stronghold Protocol Review** — an unofficial post-match review tool for the Arknights *Stronghold Protocol* mode (PC).
+
 面向《明日方舟》PC 端卫戍协议模式的只读复盘工具。项目有三条数据来源，分别是屏幕截图与识别、森空岛赛后同步、实验性网络抓包。桌面复盘窗口使用 WebView2 和离线 ECharts。
 
 网络抓包**默认关闭**。开启后通过 Npcap 被动接收游戏与服务器之间的卫戍协议对局数据（只接收，不发送、不修改、不注入）。解析游戏通信内容存在违反用户协议、账号被处罚的风险，需在「设置」页阅读风险提示后自行决定是否开启。
 
-**直接使用：** 到 [Releases](https://github.com/RuanXiaoH/arknights-stronghold-stats/releases) 下载最新的 zip，解压后双击 `卫戍协议复盘.exe`，不需要安装 Python。压缩包里附有使用说明。
+**直接使用：** 到 [Releases](https://github.com/RuanXiaoH/arknights-stronghold-protocol-review/releases) 下载最新的 zip，解压后双击 `卫戍协议复盘.exe`，不需要安装 Python。压缩包里附有使用说明。
 
 [开发交接与待办（2026-12-12）](docs/handoff_20261212.md)
 
