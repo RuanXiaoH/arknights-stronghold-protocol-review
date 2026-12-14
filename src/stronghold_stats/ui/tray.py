@@ -15,7 +15,7 @@ from typing import Any
 
 from stronghold_stats.settings import load_settings
 
-ICON_FILE = Path(__file__).resolve().parent / "web" / "assets" / "game" / "season" / "icon.png"
+ICON_FILE = Path(__file__).resolve().parent / "web" / "assets" / "brand" / "app_icon.png"
 TITLE = "卫戍协议复盘"
 
 
