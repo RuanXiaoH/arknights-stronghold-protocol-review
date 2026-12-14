@@ -97,3 +97,17 @@ def test_recorded_boss_damage():
     report = damage_report(m)["14"]
     assert report["seconds"] == pytest.approx(49.7, abs=0.1)
     assert [b["code"] for b in report["board"]] == [22, 26, 25]
+
+
+def test_two_copies_of_an_operator_stay_apart():
+    from types import SimpleNamespace
+    from stronghold_stats.net.match import BossDamage
+
+    boss = BossDamage(round=14, first=0.0, last=10.0)
+    boss.units = {1103: 2_300_000, 918: 2_200_000, 713: 3_000_000}
+    boss.pieces = {1103: 257, 918: 257, 713: 251}
+    boss.teammates = {2: 7_000_000}
+    battle = SimpleNamespace(stage_id="", squad={}, boss_damage={14: boss})
+    units = damage_report(battle)["14"]["units"]
+    assert [(u["code"], u["damage"]) for u in units] == [(251, 3_000_000), (257, 2_300_000), (257, 2_200_000)]
+    assert [r["damage"] for r in damage_stats(battle)] == [3_000_000, 2_300_000, 2_200_000]

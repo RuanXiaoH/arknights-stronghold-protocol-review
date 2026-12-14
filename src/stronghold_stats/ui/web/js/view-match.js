@@ -398,6 +398,9 @@
       .sort((a, b) => a - b)
       .map((round) => ({
         round,
+        // Own total (operators + unattributed) and the teammates' totals by seat.
+        own: Math.max(0, Number(raw[round].total || 0)),
+        team: Object.values(raw[round].teammates || {}).reduce((a, v) => a + Math.max(0, Number(v) || 0), 0),
         rows: (raw[round].units || []).map((u) => ({
           char_id: String(u.char_id || ""),
           name: String(u.name || u.char_id || "未知"),
@@ -482,14 +485,14 @@
     const damage = current ? current.rows : damageRows(match);
     const totalDmg = damage.reduce((acc, r) => acc + r.damage, 0);
     const maxDmg = Math.max(1, ...damage.map((r) => r.damage));
-    const byChar = new Map(damage.filter((r) => r.char_id).map((r) => [r.char_id, r]));
     const used = new Set();
     const members = squad
       .filter((u) => u && typeof u === "object")
       .map((u) => {
+        // Each damage row goes to one member, so two copies of an operator get one row each.
         // Some operators (e.g. 阿米娅) have a different char_id in the capture, so fall back to the name.
         const d =
-          (u.char_id && byChar.get(u.char_id)) ||
+          (u.char_id && damage.find((r) => !used.has(r) && r.char_id === u.char_id)) ||
           damage.find((r) => !used.has(r) && r.name.replace(/^精锐/, "") === String(u.name || "").replace(/^精锐/, ""));
         if (d) used.add(d);
         return { u, d };
@@ -497,9 +500,13 @@
     if (damage.length) members.sort((a, b) => (b.d?.damage ?? -1) - (a.d?.damage ?? -1));
     const extra = damage.filter((r) => !used.has(r));
 
-    const upgradedCnt = squad.filter((u) => Boolean(u && (u.is_upgraded || u.elite))).length;
+    // Share of the team's boss damage dealt by this player (co-op only; solo is always 100%).
+    const teamTotal = current ? current.own + current.team : 0;
+    const share = current && current.team > 0 && teamTotal > 0 ? current.own / teamTotal : null;
     const headTags = [
-      squad.length ? `<span class="tag">${squad.length} 名干员${upgradedCnt > 0 ? ` · ${upgradedCnt} 精锐` : ""}</span>` : "",
+      share != null
+        ? `<span class="tag tag-share" title="本方 ${Math.round(current.own).toLocaleString()} / 全队 ${Math.round(teamTotal).toLocaleString()}">本方伤害占全队 <b>${(share * 100).toFixed(1)}%</b></span>`
+        : "",
       !synced && !earlier.length && squad.length ? '<span class="tag">取自最后一回合开战阵容</span>' : "",
       totalDmg > 0
         ? `<span class="tag ok">${current ? `第 ${current.round} 回合伤害` : "Boss 总伤害"} ${Math.round(totalDmg).toLocaleString()}</span>`

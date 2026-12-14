@@ -21,15 +21,14 @@ def unit_info(battle, code: int) -> dict:
     return dict(char_id="", name=f"棋子 #{code}", elite=False)
 
 
-def _per_code(battle, boss) -> dict[int, dict]:
+def _per_unit(battle, boss) -> dict[int, dict]:
+    """One row per piece on the board: two copies of an operator stay apart, as on
+    the in-game damage board (the piece instance id is what tells them apart)."""
     rows: dict[int, dict] = {}
     for instance, damage in boss.units.items():
         code = boss.pieces[instance]
-        row = rows.setdefault(code, dict(code=code, **unit_info(battle, code), damage=0, hits=0,
-                                         instances=[]))
-        row["damage"] += damage
-        row["hits"] += boss.hits.get(instance, 0)
-        row["instances"].append(instance)
+        rows[instance] = dict(code=code, **unit_info(battle, code), damage=damage,
+                              hits=boss.hits.get(instance, 0), instances=[instance])
     return rows
 
 
@@ -47,8 +46,8 @@ def damage_stats(battle) -> list[dict]:
             continue
         seconds += boss.duration
         other += boss.other
-        for code, row in _per_code(battle, boss).items():
-            acc = totals.setdefault(code, dict(char_id=row["char_id"], name=row["name"], damage=0, hits=0))
+        for instance, row in _per_unit(battle, boss).items():
+            acc = totals.setdefault(instance, dict(char_id=row["char_id"], name=row["name"], damage=0, hits=0))
             acc["damage"] += row["damage"]
             acc["hits"] += row["hits"]
     rows = [dict(r, dps=_dps(r["damage"], seconds)) for r in totals.values()]
@@ -64,7 +63,7 @@ def damage_report(battle) -> dict:
     for n, boss in sorted(battle.boss_damage.items()):
         if not (boss.total or boss.teammates or boss.board):
             continue
-        units = sorted(_per_code(battle, boss).values(), key=lambda r: -r["damage"])
+        units = sorted(_per_unit(battle, boss).values(), key=lambda r: -r["damage"])
         for row in units:
             row["dps"] = _dps(row["damage"], boss.duration)
             row["timeline"] = _sum_lines([boss.timeline.get(i, []) for i in row["instances"]])

@@ -1547,3 +1547,6 @@ td .dash { color: var(--muted); }
 .rr-strip { display: grid; grid-template-columns: repeat(var(--rounds), minmax(0, 1fr)); overflow: visible; }
 .rr-strip .round-chip { width: auto; min-width: 0; }
 .rr-card .round-legend { margin-left: 2px; }
+
+/* Final squad: this player's share of the team's boss damage */
+.tag-share b { color: var(--accent); font-weight: 700; }
