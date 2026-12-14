@@ -17,3 +17,8 @@ build/
 src/stronghold_stats/ui/web/assets/game/
 .DS_Store
 Thumbs.db
+
+# release build output
+/dist/
+/build/
+/packaging/icon.ico

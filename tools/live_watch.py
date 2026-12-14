@@ -526,7 +526,7 @@ def run_live_watch(args: argparse.Namespace) -> int:
                 tracker.parser.covenant_ocr_calls,
             )
 
-            audit_path = ROOT / "data" / f"live_audit_{finished.match_id}.json"
+            audit_path = args.db.parent / f"live_audit_{finished.match_id}.json"
             audit_path.parent.mkdir(parents=True, exist_ok=True)
             audit_payload = {
                 "match": finished.to_dict(),

@@ -242,18 +242,29 @@ class BackgroundRecorder:
         log = open(log_dir / "live_watch.log", "a", encoding="utf-8")
         log.write(f"\n===== {datetime.now():%Y-%m-%d %H:%M:%S} 截图识别启动 =====\n")
         log.flush()
-        python = Path(sys.executable)
-        # Prefer the console-less interpreter so no black window pops up.
-        if python.name.lower() == "python.exe" and (python.parent / "pythonw.exe").is_file():
-            python = python.parent / "pythonw.exe"
+        data = self.api.db.db_path.parent
+        watch_args = [
+            "--continuous", "--no-popup",
+            "--db", str(self.api.db.db_path),
+            "--snapshots", str(self.api.db.snapshots_dir),
+            "--auth-file", str(data / "skland_auth.json"),
+            "--cache-file", str(data / "skland_resource_cache.json"),
+        ]
+        if getattr(sys, "frozen", False):  # release exe runs the watcher itself
+            cmd = [sys.executable, "--watch", *watch_args]
+            cwd = Path(sys.executable).parent
+        else:
+            python = Path(sys.executable)
+            # Prefer the console-less interpreter so no black window pops up.
+            if python.name.lower() == "python.exe" and (python.parent / "pythonw.exe").is_file():
+                python = python.parent / "pythonw.exe"
+            cmd = [str(python), str(LIVE_WATCH), *watch_args]
+            cwd = ROOT
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             return subprocess.Popen(
-                [str(python), str(LIVE_WATCH), "--continuous", "--no-popup",
-                 "--db", str(self.api.db.db_path),
-                 "--snapshots", str(self.api.db.snapshots_dir)],
-                cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT,
+                cmd, cwd=str(cwd), stdout=log, stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL, env=env, creationflags=flags,
             )
         finally:
