@@ -4,6 +4,8 @@
 
 网络抓包**默认关闭**。开启后通过 Npcap 被动接收游戏与服务器之间的卫戍协议对局数据（只接收，不发送、不修改、不注入）。解析游戏通信内容存在违反用户协议、账号被处罚的风险，需在「设置」页阅读风险提示后自行决定是否开启。
 
+**直接使用：** 到 [Releases](https://github.com/RuanXiaoH/arknights-stronghold-stats/releases) 下载最新的 zip，解压后双击 `卫戍协议复盘.exe`，不需要安装 Python。压缩包里附有使用说明。
+
 [开发交接与待办（2026-12-12）](docs/handoff_20261212.md)
 
 ## 三条数据来源的当前进度
@@ -47,7 +49,7 @@
 
 ### 1. 下载官方游戏素材并预览复盘窗口
 
-首次使用建议先运行素材拉取脚本，从 `data/skland_resource_cache.json` 下载干员、盟约、策略、装备与赛季主视觉到本地缓存（目录 `src/stronghold_stats/ui/web/assets/game/` 已加入 `.gitignore`；若未下载或离线缺失，界面仍可自动降级显示远程 URL 或文字方块）：
+首次使用建议先运行素材拉取脚本，从 `data/skland_resource_cache.json` 下载干员、盟约、策略、装备与赛季主视觉到本地缓存（仓库已附带一份，存放在 `src/stronghold_stats/ui/web/assets/game/`，赛季更新后可重新运行以补齐；若缺失，界面会降级显示远程 URL 或文字方块）：
 
 ```powershell
 .\.venv\Scripts\python.exe tools\fetch_assets.py
@@ -131,3 +133,12 @@
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
+
+## 许可证与素材版权
+
+本项目的源代码以 [MIT 许可证](LICENSE) 开源。
+
+仓库和发布包中的游戏素材（`src/stronghold_stats/ui/web/assets/game/` 下的干员、盟约、装备、策略、Boss 图片和赛季主视觉）以及游戏数据表（干员、装备、盟约名称等），版权归上海鹰角网络科技有限公司（Hypergryph）所有，**不适用** MIT 许可证。这些素材取自森空岛公开资源，仅用于在复盘界面中展示对应内容。如权利人认为不妥，请提 Issue，我们会及时移除。
+
+本工具为玩家自制，与鹰角网络、森空岛官方无关。
+
