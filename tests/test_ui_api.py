@@ -433,6 +433,11 @@ def test_stats_api_settings_and_credentials(tmp_path: Path, monkeypatch: pytest.
     assert guided["capture_mode"] == "screenshot"
     assert guided["onboarding_done"] is True
     assert api.update_settings({"capture_mode": "bogus"})["capture_mode"] == ""
+    assert api.get_settings()["close_behavior"] == "ask"
+    api.close_choice("tray", remember=True)
+    assert api.get_settings()["close_behavior"] == "tray"
+    api.close_choice("exit", remember=False)
+    assert api.get_settings()["close_behavior"] == "tray"
 
     # Save & clear Skland credentials via stub client
     class _BindingClient:

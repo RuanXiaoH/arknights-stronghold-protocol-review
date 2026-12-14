@@ -275,13 +275,26 @@
       <!-- 2. 对局监听与弹出 -->
       <section class="card settings-card">
         <div class="settings-card-head">
-          <h2>对局监听与自动弹出</h2>
+          <h2>窗口与自动弹出</h2>
         </div>
         <div class="settings-rows">
           <div class="setting-row">
             <div class="setting-info">
+              <div class="setting-title">关闭窗口时</div>
+              <div class="setting-desc">最小化到托盘后会继续在后台记录对局；直接退出则停止记录</div>
+            </div>
+            <div class="setting-control">
+              <select id="setCloseBehavior" class="setting-select" aria-label="关闭窗口时">
+                <option value="ask"${(s.close_behavior || "ask") === "ask" ? " selected" : ""}>每次询问</option>
+                <option value="tray"${s.close_behavior === "tray" ? " selected" : ""}>最小化到托盘</option>
+                <option value="exit"${s.close_behavior === "exit" ? " selected" : ""}>直接退出</option>
+              </select>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
               <div class="setting-title">一局结束后自动弹出复盘窗口</div>
-              <div class="setting-desc">实机监听（live_watch）检测到对局结算并入库后，自动打开本窗口并定位至刚结束的对局</div>
+              <div class="setting-desc">窗口在托盘里时，一局记录完成后自动打开窗口并跳到这一局</div>
             </div>
             <div class="setting-control">
               <label class="hud-switch" aria-label="一局结束后自动弹出复盘窗口">
@@ -455,6 +468,8 @@
     if (hoverEl) hoverEl.checked = s.enable_hover_tooltip !== false;
     const popupEl = el("setAutoPopup");
     if (popupEl) popupEl.checked = s.auto_popup_after_match !== false;
+    const closeEl = el("setCloseBehavior");
+    if (closeEl) closeEl.value = s.close_behavior || "ask";
     const autoAfterEl = el("setSklandAutoAfter");
     if (autoAfterEl) autoAfterEl.checked = s.skland_auto_sync_after_match !== false;
     const waitEl = el("setSklandWaitSec");
@@ -541,6 +556,10 @@
 
         if (target.id === "setHoverTooltip") {
           window.SH.store.updateSettings({ enable_hover_tooltip: Boolean(target.checked) });
+          return;
+        }
+        if (target.id === "setCloseBehavior") {
+          window.SH.store.updateSettings({ close_behavior: String(target.value || "ask") });
           return;
         }
         if (target.id === "setAutoPopup") {

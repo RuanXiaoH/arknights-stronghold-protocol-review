@@ -12,6 +12,7 @@
     skland_auto_sync_on_launch: false,
     network_capture_enabled: false,
     capture_mode: "",
+    close_behavior: "ask",
     onboarding_done: true, // only the loaded settings may open the guide
   };
 

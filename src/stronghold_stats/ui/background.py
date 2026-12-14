@@ -41,10 +41,13 @@ class BackgroundRecorder:
         *,
         game_running: Callable[[], bool] | None = None,
         spawn_watcher: Callable[[], subprocess.Popen] | None = None,
+        on_new_match: Callable[[str], None] | None = None,
     ) -> None:
         self.api = api
         self._game_running = game_running or _game_running
         self._spawn_watcher = spawn_watcher or self._default_spawn
+        self._on_new_match = on_new_match
+        self._db_marker: str | None = None
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -103,19 +106,23 @@ class BackgroundRecorder:
         if mode == "network" and settings.get("network_capture_enabled"):
             if self._ensure_network():
                 self._stop_watcher()
+                self._db_marker = None
                 self.fallback_reason = ""
                 self.active = "network"
                 self._rotate_if_done()
                 return
             self._ensure_watcher()
+            self._check_screenshot_match()
         elif mode == "screenshot":
             self.fallback_reason = ""
             self._finish_network()
             self._ensure_watcher()
+            self._check_screenshot_match()
         else:
             self.fallback_reason = ""
             self._finish_network()
             self._stop_watcher()
+            self._db_marker = None
             self.active = ""
 
     # ---------- network capture ----------
@@ -152,10 +159,28 @@ class BackgroundRecorder:
             if recorder.writer.packets and not self._game_running():
                 self._import_and_restart()
 
+    def _check_screenshot_match(self) -> None:
+        """The screenshot watcher writes to the db itself; notice new rows."""
+        marker_fn = getattr(self.api, "latest_match_marker", None)
+        if marker_fn is None:
+            return
+        marker, latest = marker_fn()
+        if self._db_marker is not None and marker != self._db_marker:
+            self._notify_new(latest)
+        self._db_marker = marker
+
+    def _notify_new(self, match_id: str) -> None:
+        if self._on_new_match and match_id:
+            try:
+                self._on_new_match(match_id)
+            except Exception as exc:
+                self.error = str(exc)
+
     def _import_and_restart(self) -> None:
         ids = self.api._stop_recording()
         if ids:
             self._announce(ids)
+            self._notify_new(ids[-1])
             self._sync_skland_later()
         # the next tick starts a fresh recording
 

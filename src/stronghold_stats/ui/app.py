@@ -51,7 +51,8 @@ class StatsApi:
         self.db = db
         self._recording = RecordingSession(db.db_path.parent / "captures")
         self._capture_lock = threading.RLock()
-        self.background = None  # BackgroundRecorder, set by launch_window
+        self._background = None  # BackgroundRecorder, set by launch_window
+        self._window_ctl = None  # WindowController, set by launch_window
         self.auth_file = (
             Path(auth_file) if auth_file is not None else (db.db_path.parent / "skland_auth.json")
         )
@@ -148,14 +149,11 @@ class StatsApi:
                 (p.name for p in session.directory.glob("*.pcap") if p.name != current),
                 reverse=True,
             )
-        status["background"] = self.background.status() if self.background else {}
+        status["background"] = self._background.status() if self._background else {}
         return status
 
-    def get_auto_record_status(self) -> dict[str, Any]:
-        """What the background recorder is doing, plus a cheap db change marker."""
-        status: dict[str, Any] = (
-            self.background.status() if self.background else {"active": "", "import_seq": 0}
-        )
+    def latest_match_marker(self) -> tuple[str, str]:
+        """(change marker, newest real match id): cheap enough to poll."""
         with self.db._connect() as conn:
             row = conn.execute(
                 "SELECT COUNT(*), MAX(rowid) FROM matches WHERE is_demo = 0"
@@ -163,9 +161,25 @@ class StatsApi:
             latest = conn.execute(
                 "SELECT match_id FROM matches WHERE is_demo = 0 ORDER BY rowid DESC LIMIT 1"
             ).fetchone()
-        status["db_marker"] = f"{row[0]}:{row[1]}"
-        status["latest_match_id"] = latest[0] if latest else ""
+        return f"{row[0]}:{row[1]}", (latest[0] if latest else "")
+
+    def get_auto_record_status(self) -> dict[str, Any]:
+        """What the background recorder is doing, plus a cheap db change marker."""
+        status: dict[str, Any] = (
+            self._background.status() if self._background else {"active": "", "import_seq": 0}
+        )
+        status["db_marker"], status["latest_match_id"] = self.latest_match_marker()
+        status["tray_available"] = bool(self._window_ctl and self._window_ctl.tray_available())
         return status
+
+    def close_choice(self, choice: str, remember: bool = False) -> dict[str, Any]:
+        """Answer from the in-page close prompt: "tray", "exit" or "cancel"."""
+        choice = str(choice or "")
+        if remember and choice in ("tray", "exit"):
+            save_settings(self.settings_file, {"close_behavior": choice})
+        if self._window_ctl and choice in ("tray", "exit"):
+            threading.Thread(target=self._window_ctl.choose, args=(choice,), daemon=True).start()
+        return {"ok": True}
 
     def get_skland_status(self) -> dict[str, Any]:
         saved = load_credentials(self.auth_file)
@@ -345,8 +359,10 @@ def launch_window(
 
     api = StatsApi(db)
     from stronghold_stats.ui.background import BackgroundRecorder
+    from stronghold_stats.ui.tray import WindowController
 
-    api.background = BackgroundRecorder(api)
+    api._window_ctl = WindowController(api)
+    api._background = BackgroundRecorder(api, on_new_match=api._window_ctl.on_new_match)
     index_html = WEB_DIR / "index.html"
     if not index_html.is_file():
         raise FileNotFoundError(f"Frontend entry not found: {index_html}")
@@ -355,7 +371,7 @@ def launch_window(
     if initial_match_id:
         url = f"{url}#/matches/{quote(str(initial_match_id), safe='')}"
 
-    webview.create_window(
+    window = webview.create_window(
         title="卫戍协议 · 赛后复盘统计",
         url=url,
         js_api=api,
@@ -364,7 +380,10 @@ def launch_window(
         min_size=(1080, 700),
         background_color="#0b0f15",
     )
+    api._window_ctl.attach(window)
     try:
-        webview.start(gui="edgechromium", func=api.background.start)
+        webview.start(gui="edgechromium", func=api._background.start)
     finally:
-        api.background.stop()
+        api._window_ctl.quitting = True
+        api._window_ctl._stop_tray()
+        api._background.stop()

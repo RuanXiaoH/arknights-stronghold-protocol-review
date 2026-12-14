@@ -16,9 +16,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # "" until the first-run guide picks one; "network" or "screenshot" afterwards.
     "capture_mode": "",
     "onboarding_done": False,
+    # what closing the window does: ask each time, hide to the tray, or exit
+    "close_behavior": "ask",
 }
 
 CAPTURE_MODES = ("", "network", "screenshot")
+CLOSE_BEHAVIORS = ("ask", "tray", "exit")
 
 
 def _to_bool(value: Any, default: bool) -> bool:
@@ -84,6 +87,9 @@ def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
         "onboarding_done": _to_bool(
             src.get("onboarding_done"),
             DEFAULT_SETTINGS["onboarding_done"],
+        ),
+        "close_behavior": _to_choice(
+            src.get("close_behavior"), DEFAULT_SETTINGS["close_behavior"], CLOSE_BEHAVIORS
         ),
     }
 

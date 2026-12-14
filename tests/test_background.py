@@ -64,7 +64,10 @@ def make(tmp_path, settings, session=None, game=True):
         watchers.append(FakeWatcher())
         return watchers[-1]
 
-    bg = BackgroundRecorder(api, game_running=lambda: game, spawn_watcher=spawn)
+    seen = []
+    bg = BackgroundRecorder(api, game_running=lambda: game, spawn_watcher=spawn,
+                            on_new_match=seen.append)
+    bg.seen = seen
     return api, bg, watchers
 
 
@@ -83,6 +86,7 @@ def test_network_mode_records_and_rotates_after_settle(tmp_path, monkeypatch):
     api._recording.current[1].settled_at = time.monotonic()
     bg.tick()  # settled: stop + import
     assert api.stopped == 1 and bg.import_seq == 1 and bg.last_import_ids == ["net_1"]
+    assert bg.seen == ["net_1"]
     bg.tick()  # fresh recording for the next match
     assert api._recording.starts == 2
 
@@ -118,3 +122,14 @@ def test_screenshot_mode_restarts_dead_watcher_and_stops_on_switch(tmp_path):
     save_settings(api.settings_file, {"capture_mode": "network", "network_capture_enabled": True})
     bg.tick()
     assert bg.active == "network" and watchers[1].terminated
+
+
+def test_screenshot_mode_reports_matches_the_watcher_saved(tmp_path):
+    api, bg, _ = make(tmp_path, {"capture_mode": "screenshot"})
+    markers = iter([("1:1", "a"), ("1:1", "a"), ("2:2", "b")])
+    api.latest_match_marker = lambda: next(markers)
+    bg.tick()  # first look only remembers the marker
+    bg.tick()
+    assert bg.seen == []
+    bg.tick()
+    assert bg.seen == ["b"]
