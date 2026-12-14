@@ -21,3 +21,8 @@ Thumbs.db
 /dist/
 /build/
 /packaging/icon.ico
+
+# local helpers, not part of the project
+/.claude/
+/scratch/
+/*.bat
