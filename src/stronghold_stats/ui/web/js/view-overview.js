@@ -182,6 +182,12 @@
     return Math.round(n).toLocaleString();
   }
 
+  // Capture-only figures from fewer matches than this get a "样本少" mark.
+  const LOW_SAMPLE = 5;
+  const isLowSample = (n) => n != null && n > 0 && n < LOW_SAMPLE;
+  const lowSampleBadge = (n) =>
+    isLowSample(n) ? `<span class="low-sample" title="只有 ${n} 局抓包数据，仅供参考">样本少</span>` : "";
+
   // Spending comes from every synced match; the rest only from captured matches (sample size on hover).
   function renderKpiStrip(data) {
     const t = data.totals || {};
@@ -189,8 +195,8 @@
     const dmg = cap.avg_boss_damage || {};
     const dmgN = cap.boss_samples || {};
     const item = (label, value, samples) => `
-      <div class="ov-kpi-item"${samples != null ? ` title="抓包 ${samples} 局"` : ""}>
-        <div class="ov-kpi-label">${label}</div>
+      <div class="ov-kpi-item${isLowSample(samples) ? " is-low-sample" : ""}"${samples != null ? ` title="抓包 ${samples} 局"` : ""}>
+        <div class="ov-kpi-label">${label}${lowSampleBadge(samples)}</div>
         <div class="ov-kpi-val">${value ?? "—"}</div>
       </div>`;
     const num = (v) => (v == null ? null : Number(v).toFixed(1).replace(/\.0$/, ""));
@@ -424,7 +430,10 @@
 
     const capNum = (v) => (v == null ? "—" : Number(v).toFixed(1).replace(/\.0$/, ""));
     const stratRow = (r) => {
-        const capTitle = r.cap_matches ? ` title="抓包 ${r.cap_matches} 局"` : "";
+        const capTitle = r.cap_matches
+          ? ` title="抓包 ${r.cap_matches} 局${isLowSample(r.cap_matches) ? "，样本少，仅供参考" : ""}"`
+            + (isLowSample(r.cap_matches) ? ' class="is-low-sample"' : "")
+          : "";
         const c = rateColor(r.win_rate, r.total);
         const sampleAttr = r.total < 3 ? ' title="样本不足"' : "";
         const isFiltered = currentStrat && currentStrat === r.strategy;
@@ -600,6 +609,7 @@
 
     // Grab rate (captured matches): buys / times the shop offered the operator.
     const picks = Array.isArray(data.operator_grab_rates) ? data.operator_grab_rates : [];
+    const capMatches = (data.capture || {}).matches || 0;
     const pickRow = (op) => {
       const rate = Number(op.grab_rate || 0);
       const tipHtml =
@@ -614,7 +624,9 @@
         </div>`;
     };
     const pickBody = picks.length
-      ? topFold(picks, "pick", pickRow)
+      ? (isLowSample(capMatches)
+          ? `<div class="low-sample-note">${lowSampleBadge(capMatches)}抓取率只来自 ${capMatches} 局抓包，仅供参考</div>`
+          : "") + topFold(picks, "pick", pickRow)
       : emptyBlockHtml("", "暂无抓包对局", "开启抓包录制后统计干员抓取率");
     const bodyHtml = opTab === "pick" ? pickBody : winBody;
 
