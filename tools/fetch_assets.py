@@ -369,10 +369,6 @@ def fetch_assets(
 
     manifest_path = out_dir / "manifest.js"
     write_manifest_js(manifest, manifest_path)
-    # Ship WebP instead of PNG: several times smaller, same look in the UI.
-    from compress_assets import compress
-
-    compress(out_dir)
 
     return {
         "total": len(tasks),
@@ -417,6 +413,12 @@ def main(argv: list[str] | None = None) -> int:
         f"已存在跳过 {summary['skipped']} | 失败 {len(summary['failed'])}"
     )
     print(f"Manifest 已写入: {summary['manifest_path']}")
+    # Ship WebP instead of PNG: several times smaller, same look in the UI.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from compress_assets import compress
+
+    count, before, after = compress(Path(summary["manifest_path"]).parent)
+    print(f"{count} 张图片转为 WebP：{before / 1e6:.1f} MB -> {after / 1e6:.1f} MB")
     if summary["failed"]:
         print("下载失败清单（不影响界面兜底显示）：")
         for f in summary["failed"][:20]:

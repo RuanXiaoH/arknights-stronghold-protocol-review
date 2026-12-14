@@ -152,3 +152,21 @@ def test_fetch_assets_builds_manifest_skips_existing_and_records_failures(tmp_pa
     assert manifest["richText"]["ba.vup"] == "#0098DC"
     assert manifest["richText"]["autochess.dgreen"] == "#40B196"
     assert "ba.pn" not in manifest["richText"]
+
+
+def test_compress_assets_converts_and_rewrites_manifest(tmp_path: Path):
+    from PIL import Image
+
+    script = Path(__file__).resolve().parents[1] / "tools" / "compress_assets.py"
+    spec = importlib.util.spec_from_file_location("compress_assets", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    (tmp_path / "chars").mkdir()
+    Image.new("RGBA", (40, 40), (255, 0, 0, 128)).save(tmp_path / "chars" / "a.png")
+    (tmp_path / "manifest.js").write_text('window.GAME_ASSETS = {"a": "assets/game/chars/a.png", '
+                                          '"r": "https://x/y.png"};', encoding="utf-8")
+    count, _, _ = mod.compress(tmp_path)
+    assert count == 1 and not (tmp_path / "chars" / "a.png").exists()
+    assert Image.open(tmp_path / "chars" / "a.webp").mode == "RGBA"
+    text = (tmp_path / "manifest.js").read_text(encoding="utf-8")
+    assert '"assets/game/chars/a.webp"' in text and '"https://x/y.png"' in text
