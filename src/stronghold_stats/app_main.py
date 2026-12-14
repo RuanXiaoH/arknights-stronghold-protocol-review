@@ -9,6 +9,7 @@ run from source), so the tool stays portable.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -30,6 +31,12 @@ def data_dir() -> Path:
 
 
 def run_watch(argv: list[str]) -> int:
+    # A windowed exe has no usable (or only a block-buffered) stdout: write the
+    # watcher's output straight to its log, a line at a time.
+    log = os.environ.get("STRONGHOLD_WATCH_LOG")
+    if log and (is_frozen() or sys.stdout is None):
+        stream = open(log, "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = stream
     if not is_frozen():
         tools = app_root() / "tools"
         if str(tools) not in sys.path:

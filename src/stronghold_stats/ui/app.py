@@ -178,7 +178,9 @@ class StatsApi:
         if remember and choice in ("tray", "exit"):
             save_settings(self.settings_file, {"close_behavior": choice})
         if self._window_ctl and choice in ("tray", "exit"):
-            threading.Thread(target=self._window_ctl.choose, args=(choice,), daemon=True).start()
+            threading.Thread(
+                target=self._window_ctl._logged(self._window_ctl.choose), args=(choice,), daemon=True
+            ).start()
         return {"ok": True}
 
     def get_skland_status(self) -> dict[str, Any]:

@@ -260,7 +260,8 @@ class BackgroundRecorder:
                 python = python.parent / "pythonw.exe"
             cmd = [str(python), str(LIVE_WATCH), *watch_args]
             cwd = ROOT
-        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",
+                   STRONGHOLD_WATCH_LOG=str(log_dir / "live_watch.log"))
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             return subprocess.Popen(

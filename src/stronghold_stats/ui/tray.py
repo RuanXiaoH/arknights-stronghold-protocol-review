@@ -43,13 +43,26 @@ class WindowController:
             self._stop_tray()
             return None
         if behavior == "tray":
-            threading.Thread(target=self.hide_to_tray, daemon=True).start()
+            threading.Thread(target=self._logged(self.hide_to_tray), daemon=True).start()
         else:  # ask in the page; it answers through StatsApi.close_choice
             threading.Thread(
                 target=lambda: self._js("window.SH && window.SH.closePrompt && window.SH.closePrompt()"),
                 daemon=True,
             ).start()
         return False  # keep the window
+
+    def _logged(self, fn):
+        """Run fn, writing any error to data/logs/app.log (no console in the exe)."""
+        def run(*args):
+            try:
+                fn(*args)
+            except Exception:
+                import traceback
+
+                from stronghold_stats.ui.environment import log_error
+
+                log_error(self.api.db.db_path.parent / "logs", traceback.format_exc())
+        return run
 
     def choose(self, choice: str) -> None:
         if choice == "tray":
