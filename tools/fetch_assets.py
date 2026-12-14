@@ -340,7 +340,8 @@ def fetch_assets(
     pending: list[tuple[str, str, Path]] = []
     for url, rel in tasks:
         target = out_dir / rel
-        if not force and target.is_file() and target.stat().st_size > 0:
+        done = target if target.is_file() else target.with_suffix(".webp")  # converted earlier
+        if not force and done.is_file() and done.stat().st_size > 0:
             skipped += 1
         else:
             pending.append((url, rel, target))
@@ -368,6 +369,10 @@ def fetch_assets(
 
     manifest_path = out_dir / "manifest.js"
     write_manifest_js(manifest, manifest_path)
+    # Ship WebP instead of PNG: several times smaller, same look in the UI.
+    from compress_assets import compress
+
+    compress(out_dir)
 
     return {
         "total": len(tasks),
