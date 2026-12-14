@@ -392,3 +392,6 @@ body.ob-lock { overflow: hidden; }
   .ob-summary-row { grid-template-columns: 1fr; gap: 4px; }
   .ob-env { flex-direction: column; align-items: stretch; }
 }
+
+/* Lite build: network capture is the only choice */
+.ob-choices.is-single { grid-template-columns: 1fr; }

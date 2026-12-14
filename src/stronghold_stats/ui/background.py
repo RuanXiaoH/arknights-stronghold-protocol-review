@@ -9,7 +9,8 @@ The data source follows the `capture_mode` chosen in the setup guide:
   hidden child process; it writes finished matches to the database itself.
 
 If network capture cannot start (no Npcap, no permission, ...), the screenshot
-watcher takes over and the reason is reported to the UI.
+watcher takes over and the reason is reported to the UI. The lite build has no
+screenshot recognition: there nothing takes over, and the reason is reported.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from stronghold_stats.edition import LITE_NO_SCREENSHOT, screenshot_available
 from stronghold_stats.settings import load_settings
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -42,8 +44,10 @@ class BackgroundRecorder:
         game_running: Callable[[], bool] | None = None,
         spawn_watcher: Callable[[], subprocess.Popen] | None = None,
         on_new_match: Callable[[str], None] | None = None,
+        screenshot_ok: bool | None = None,
     ) -> None:
         self.api = api
+        self.screenshot_ok = screenshot_available() if screenshot_ok is None else screenshot_ok
         self._game_running = game_running or _game_running
         self._spawn_watcher = spawn_watcher or self._default_spawn
         self._on_new_match = on_new_match
@@ -92,6 +96,7 @@ class BackgroundRecorder:
             "last_import_at": self.last_import_at,
             "error": self.error,
             "protocol_problem": self.protocol_problem,
+            "screenshot_available": self.screenshot_ok,
         }
 
     # ---------- loop ----------
@@ -111,7 +116,8 @@ class BackgroundRecorder:
             if self.protocol_problem:
                 self.fallback_reason = (
                     f"游戏数据格式可能已随版本更新而变化（{self.protocol_problem}），"
-                    "本次已改用截图识别，有问题的对局没有写入。录制文件已保留，工具更新后可重新导入。"
+                    + ("本次已改用截图识别，" if self.screenshot_ok else "本次已暂停自动记录，")
+                    + "有问题的对局没有写入。录制文件已保留，工具更新后可重新导入。"
                 )
                 self._ensure_watcher()
                 self._check_screenshot_match()
@@ -126,7 +132,7 @@ class BackgroundRecorder:
             self._ensure_watcher()
             self._check_screenshot_match()
         elif mode == "screenshot":
-            self.fallback_reason = ""
+            self.fallback_reason = "" if self.screenshot_ok else LITE_NO_SCREENSHOT
             self._finish_network()
             self._ensure_watcher()
             self._check_screenshot_match()
@@ -272,6 +278,9 @@ class BackgroundRecorder:
             log.close()  # the child keeps its own handle
 
     def _ensure_watcher(self) -> None:
+        if not self.screenshot_ok:  # lite build: nothing to fall back to
+            self.active = ""
+            return
         w = self._watcher
         if w is not None and w.poll() is None:
             self.active = "screenshot"

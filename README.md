@@ -6,7 +6,9 @@
 
 网络抓包**默认关闭**。开启后通过 Npcap 被动接收游戏与服务器之间的卫戍协议对局数据（只接收，不发送、不修改、不注入）。解析游戏通信内容存在违反用户协议、账号被处罚的风险，需在「设置」页阅读风险提示后自行决定是否开启。
 
-**直接使用：** 到 [Releases](https://github.com/RuanXiaoH/arknights-stronghold-protocol-review/releases) 下载最新的 zip，解压后双击 `卫戍协议复盘.exe`，不需要安装 Python。压缩包里附有使用说明。
+**直接使用：** 到 [Releases](https://github.com/RuanXiaoH/arknights-stronghold-protocol-review/releases) 下载最新的 zip，解压后双击 `卫戍协议复盘.exe`，不需要安装 Python。压缩包里附有使用说明。有两个版本：完整版带截图识别；精简版只有网络抓包和森空岛，体积小很多，需要安装 Npcap。
+
+打包：`powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1`（完整版）或加 `-Edition lite`（精简版）。
 
 [开发交接与待办（2026-12-12）](docs/handoff_20261212.md)
 

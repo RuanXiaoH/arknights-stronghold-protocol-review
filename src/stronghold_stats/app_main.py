@@ -37,6 +37,11 @@ def run_watch(argv: list[str]) -> int:
     if log and (is_frozen() or sys.stdout is None):
         stream = open(log, "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = stream
+    from stronghold_stats.edition import LITE_NO_SCREENSHOT, screenshot_available
+
+    if not screenshot_available():
+        print(LITE_NO_SCREENSHOT)
+        return 2
     if not is_frozen():
         tools = app_root() / "tools"
         if str(tools) not in sys.path:

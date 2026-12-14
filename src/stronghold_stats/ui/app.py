@@ -12,6 +12,7 @@ from urllib.parse import quote
 from stronghold_stats.net import capture_status
 from stronghold_stats.net.recording import RecordingSession
 from stronghold_stats.net.review import import_capture
+from stronghold_stats.edition import edition, screenshot_available
 from stronghold_stats.settings import load_settings, save_settings
 from stronghold_stats.skland import (
     GarrisonResourceCatalog,
@@ -162,6 +163,10 @@ class StatsApi:
                 "SELECT match_id FROM matches WHERE is_demo = 0 ORDER BY rowid DESC LIMIT 1"
             ).fetchone()
         return f"{row[0]}:{row[1]}", (latest[0] if latest else "")
+
+    def get_app_info(self) -> dict[str, Any]:
+        """Which build this is; the lite build has no screenshot recognition."""
+        return {"edition": edition(), "screenshot_available": screenshot_available()}
 
     def get_auto_record_status(self) -> dict[str, Any]:
         """What the background recorder is doing, plus a cheap db change marker."""

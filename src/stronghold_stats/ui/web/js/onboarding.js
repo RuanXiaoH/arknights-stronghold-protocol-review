@@ -24,6 +24,12 @@
     finishing: false,
   };
 
+  const LITE_NOTE = "此版本（精简版）不含截图识别，需要请下载完整版。";
+
+  function shotOk() {
+    return window.SH.store.screenshotAvailable();
+  }
+
   function netRiskItems() {
     return (window.SH.settings && window.SH.settings.NET_RISK_ITEMS) || [];
   }
@@ -40,7 +46,7 @@
       <div class="ob-todo">
         <div class="ob-todo-item">
           <span class="ob-todo-num">01</span>
-          <div><b>选择数据来源</b><span>网络抓包（推荐）或截图识别（备用）</span></div>
+          <div><b>选择数据来源</b><span>${shotOk() ? "网络抓包（推荐）或截图识别（备用）" : "网络抓包（需要安装 Npcap）"}</span></div>
         </div>
         <div class="ob-todo-item">
           <span class="ob-todo-num">02</span>
@@ -60,7 +66,8 @@
       if (!ns.npcap_installed) {
         dot = "skland-dot err";
         title = "未检测到 Npcap";
-        meta = `抓包需要先安装 Npcap：<b>${escapeHtml(ns.npcap_download_url || "https://npcap.com")}</b>，按默认选项装好后点「重新检测」。`;
+        meta = `抓包需要先安装 Npcap：<b>${escapeHtml(ns.npcap_download_url || "https://npcap.com")}</b>，按默认选项装好后点「重新检测」。` +
+          (shotOk() ? "" : "<br><b>精简版只能靠抓包自动记录对局，没装 Npcap 就不会记录。</b>");
       } else if (ns.error) {
         dot = "skland-dot err";
         title = "抓包环境异常";
@@ -80,7 +87,7 @@
         </div>
         <div class="ob-env-actions">
           <button type="button" class="btn-ghost settings-btn" data-ob="recheck">重新检测</button>
-          ${missing ? `<button type="button" class="btn-ghost settings-btn" data-ob="use-shot">改用截图识别</button>` : ""}
+          ${missing && shotOk() ? `<button type="button" class="btn-ghost settings-btn" data-ob="use-shot">改用截图识别</button>` : ""}
         </div>
       </div>
     `;
@@ -98,7 +105,9 @@
       </button>
     `;
 
-    let detail = `<p class="ob-note">选一种数据来源。以后可以在「设置」页更改。</p>`;
+    let detail = shotOk()
+      ? `<p class="ob-note">选一种数据来源。以后可以在「设置」页更改。</p>`
+      : `<p class="ob-note">${LITE_NOTE}</p>`;
     if (g.mode === "network") {
       detail = `
         ${renderNetEnvWrap()}
@@ -133,18 +142,19 @@
         <h2>选择数据来源</h2>
         <p>工具通过哪种方式记录对局。</p>
       </div>
-      <div class="ob-choices">
+      <div class="ob-choices${shotOk() ? "" : " is-single"}">
         ${card("network", "网络抓包", "推荐", "tag-accent", [
           "读取游戏通信，数据最完整",
           "DPS、开战阵容、商店抢购、逐笔财务",
           "需要 Npcap，有账号风险（见说明）",
         ])}
-        ${card("screenshot", "截图识别", "备用", "tag-muted", [
+        ${shotOk() ? card("screenshot", "截图识别", "备用", "tag-muted", [
           "截取游戏窗口画面识别",
           "不需要 Npcap，不读取游戏通信",
           "数据不全，记录可能有误",
-        ])}
+        ]) : ""}
       </div>
+      ${g.mode === "network" && !shotOk() ? `<p class="ob-note">${LITE_NOTE}</p>` : ""}
       ${detail}
     `;
   }
@@ -196,7 +206,7 @@
     const rows = [];
     if (g.mode === "network") {
       const ready = ns && ns.npcap_installed && !ns.error;
-      rows.push(["数据来源", "网络抓包", ready ? "ok" : "warn", ready ? "环境就绪" : "Npcap 未就绪，装好前不会抓包"]);
+      rows.push(["数据来源", "网络抓包", ready ? "ok" : "warn", ready ? "环境就绪" : "Npcap 未就绪，装好前不会抓包" + (shotOk() ? "" : "，也不会记录对局")]);
     } else if (g.mode === "screenshot") {
       rows.push(["数据来源", "截图识别", "warn", "数据不全，记录可能有误"]);
     } else {
@@ -395,6 +405,7 @@
     g.open = true;
     g.step = 0;
     g.mode = s.capture_mode || null;
+    if (g.mode === "screenshot" && !shotOk()) g.mode = null;
     // A previous choice was already acknowledged; don't make the user tick it again.
     g.netAck = s.capture_mode === "network" && Boolean(s.network_capture_enabled);
     g.shotAck = s.capture_mode === "screenshot";

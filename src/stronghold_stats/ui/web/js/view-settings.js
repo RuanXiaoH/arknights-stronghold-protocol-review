@@ -89,7 +89,7 @@
         meta.push(`<span>${escapeHtml(ns.error)}</span>`);
       } else {
         dotCls = "skland-dot";
-        title = "抓包环境就绪（未开启，当前用截图识别）";
+        title = shotOk() ? "抓包环境就绪（未开启，当前用截图识别）" : "抓包环境就绪（未开启，不会自动记录）";
         if (enabled) {
           dotCls = "skland-dot warn";
           title = "已开启，后台录制即将开始…";
@@ -108,7 +108,7 @@
     const bg = ns?.background || {};
     if (enabled && !ns?.recording && bg.fallback_reason) {
       dotCls = "skland-dot err";
-      title = "抓包无法启动，已改用截图识别";
+      title = shotOk() ? "抓包无法启动，已改用截图识别" : "抓包无法启动，暂时不会自动记录";
       meta.push(`<span>${escapeHtml(bg.fallback_reason)}</span>`);
     }
     if (bg.last_import_at) {
@@ -208,9 +208,15 @@
     if (cancelBtn) cancelBtn.focus();
   }
 
+  function shotOk() {
+    return window.SH.store.screenshotAvailable();
+  }
+
   function captureModeText(s) {
     if (s.capture_mode === "network") return "<b>网络抓包</b>";
-    if (s.capture_mode === "screenshot") return "<b>截图识别</b>（数据不全，记录可能有误）";
+    if (s.capture_mode === "screenshot") {
+      return shotOk() ? "<b>截图识别</b>（数据不全，记录可能有误）" : "<b>未选择</b>（精简版不含截图识别）";
+    }
     return "<b>未选择</b>";
   }
 
@@ -242,7 +248,7 @@
           <div class="setting-row ob-entry-row">
             <div class="setting-info">
               <div class="setting-title">当前数据来源：<span id="setCaptureModeText">${captureModeText(s)}</span></div>
-              <div class="setting-desc">重新选择网络抓包或截图识别，并检查森空岛连接</div>
+              <div class="setting-desc">${shotOk() ? "重新选择网络抓包或截图识别，并检查森空岛连接" : "重新设置网络抓包，并检查森空岛连接。此版本（精简版）不含截图识别"}</div>
             </div>
             <div class="setting-control">
               <button type="button" id="setRunOnboarding" class="btn-accent settings-btn">重新运行配置引导</button>
@@ -427,7 +433,7 @@
             <div class="setting-info">
               <div class="setting-title">启用网络抓包数据源</div>
               <div class="setting-desc">
-                开启后，复盘窗口打开期间会自动在后台录制，每局结算后自动导入，不需要手动操作。关闭后改用截图识别（数据不全，记录可能有误）。
+                开启后，复盘窗口打开期间会自动在后台录制，每局结算后自动导入，不需要手动操作。${shotOk() ? "关闭后改用截图识别（数据不全，记录可能有误）。" : "精简版不含截图识别，关闭后不会再自动记录对局。"}
               </div>
             </div>
             <div class="setting-control">
@@ -580,9 +586,10 @@
             openNetRiskDialog();
           } else {
             window.SH.store
-              .updateSettings({ network_capture_enabled: false, capture_mode: "screenshot" })
+              .updateSettings({ network_capture_enabled: false, capture_mode: shotOk() ? "screenshot" : "" })
               .then(() => window.SH.store.loadNetCaptureStatus());
-            toast("已关闭网络抓包，改用截图识别（数据不全，记录可能有误）", "ok", 5000);
+            toast(shotOk() ? "已关闭网络抓包，改用截图识别（数据不全，记录可能有误）"
+                           : "已关闭网络抓包，精简版不会再自动记录对局", "ok", 5000);
           }
           return;
         }

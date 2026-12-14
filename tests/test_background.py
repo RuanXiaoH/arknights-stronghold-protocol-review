@@ -159,3 +159,18 @@ def test_capture_errors_are_explained():
     assert "没有安装 Npcap" in background._explain(NpcapMissing("x"))
     assert "管理员" in background._explain(RuntimeError("没有可用于抓包的网卡"))
     assert background._explain(RuntimeError("别的错误")) == "别的错误"
+
+
+def test_lite_build_never_starts_the_screenshot_watcher(tmp_path):
+    api, bg, watchers = make(tmp_path, {"capture_mode": "screenshot"})
+    api.latest_match_marker = lambda: ("0:0", "")
+    bg.screenshot_ok = False
+    bg.tick()
+    assert not watchers and bg.active == "" and "精简版" in bg.fallback_reason
+    assert bg.status()["screenshot_available"] is False
+    # network failing does not fall back to screenshots either
+    save_settings(api.settings_file, {"capture_mode": "network", "network_capture_enabled": True})
+    api._recording.fail = "denied"
+    bg._network_failed_at = 0
+    bg.tick()
+    assert not watchers and bg.active == ""

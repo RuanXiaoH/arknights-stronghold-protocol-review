@@ -17,6 +17,8 @@
   };
 
   const state = {
+    // Which build: the lite build has no screenshot recognition.
+    appInfo: { edition: "full", screenshot_available: true },
     filters: {
       mode: "",
       difficulty: "",
@@ -329,9 +331,9 @@
         ? rs.fallback_reason
         : "后台正在通过截图识别记录对局。截图数据不全，记录可能有误";
     } else {
-      dot.className = "skland-dot";
-      text.textContent = "未记录";
-      pill.title = "尚未选择数据来源，点击打开设置";
+      dot.className = fallback ? "skland-dot err" : "skland-dot";
+      text.textContent = fallback ? "未记录（抓包不可用）" : "未记录";
+      pill.title = fallback ? rs.fallback_reason : "尚未选择数据来源，点击打开设置";
     }
   }
 
@@ -512,11 +514,27 @@
     }
   }
 
+  async function loadAppInfo() {
+    const api = getApi();
+    if (!api || !api.get_app_info) return state.appInfo;
+    try {
+      const info = await api.get_app_info();
+      if (info && typeof info === "object") state.appInfo = { ...state.appInfo, ...info };
+    } catch (_err) {
+      // keep the full-build default
+    }
+    return state.appInfo;
+  }
+
+  function screenshotAvailable() {
+    return state.appInfo.screenshot_available !== false;
+  }
+
   async function init() {
     bindTopBar();
     renderFilterUI();
     renderSklandPill();
-    await Promise.all([loadSettings(), loadSklandStatus(), bootstrapFiltersAndOptions(false)]);
+    await Promise.all([loadAppInfo(), loadSettings(), loadSklandStatus(), bootstrapFiltersAndOptions(false)]);
     if (
       state.settings.skland_auto_sync_on_launch &&
       state.sklandStatus &&
@@ -529,6 +547,7 @@
 
   window.SH.store = {
     state,
+    screenshotAvailable,
     subscribe,
     notify,
     setFilter,

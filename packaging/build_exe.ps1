@@ -1,5 +1,9 @@
-﻿# Build the release folder: dist\卫戍协议复盘\卫戍协议复盘.exe
-# Run from the repository root:  powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1
+﻿# Build a release folder:
+#   full (default): dist\卫戍协议复盘\卫戍协议复盘.exe
+#   lite          : dist\卫戍协议复盘-精简版\卫戍协议复盘.exe  (no screenshot recognition)
+# Run from the repository root:
+#   powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1 [-Edition lite]
+param([ValidateSet("full", "lite")][string]$Edition = "full")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -13,13 +17,15 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller is not installed in .venv (pip ins
 if ($LASTEXITCODE -ne 0) { throw "icon generation failed" }
 
 # PyInstaller empties the output folder, and the app keeps its records in data\ there.
-$out = Join-Path $root "dist\卫戍协议复盘"
-$keep = Join-Path $root "dist\data_kept"
+$folder = if ($Edition -eq "lite") { "卫戍协议复盘-精简版" } else { "卫戍协议复盘" }
+$out = Join-Path $root "dist\$folder"
+$keep = Join-Path $root "dist\data_kept_$Edition"
 if (Test-Path (Join-Path $out "data")) {
-    if (Test-Path $keep) { throw "dist\data_kept already exists: restore it to $out\data first" }
+    if (Test-Path $keep) { throw "$keep already exists: restore it to $out\data first" }
     New-Item -ItemType Directory -Force (Split-Path $keep) | Out-Null
     Move-Item (Join-Path $out "data") $keep
 }
+$env:STRONGHOLD_EDITION = $Edition
 try {
     & $py -m PyInstaller --noconfirm --clean --distpath dist --workpath build packaging\stronghold.spec
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
