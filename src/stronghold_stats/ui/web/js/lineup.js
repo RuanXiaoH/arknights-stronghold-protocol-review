@@ -46,7 +46,8 @@
     const c0 = Math.min(...cols), c1 = Math.max(...cols);
     const at = new Map(board.map(u => [u.row + ":" + u.col, u]));
     const cells = [];
-    for (let r = r0; r <= r1; r++) {
+    // The capture counts rows from the bottom of the in-game board; draw the top row first.
+    for (let r = r1; r >= r0; r--) {
       for (let c = c0; c <= c1; c++) {
         const u = at.get(r + ":" + c);
         cells.push(u ? unitHtml(u, n, false) : '<div class="lineup-empty"></div>');
