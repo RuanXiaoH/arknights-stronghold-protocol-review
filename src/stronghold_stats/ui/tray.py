@@ -112,10 +112,25 @@ class WindowController:
         if self.window is None:
             return
         self.window.show()
-        self.window.restore()
+        # pywebview's restore() forces the normal size and loses a maximised
+        # window; SW_RESTORE only un-minimises, back to whatever it was before.
+        hwnd = self._hwnd()
+        if hwnd:
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.SetForegroundWindow(hwnd)
         self.hidden = False
         if match_id:
             self._js(f"location.hash = '#/matches/' + encodeURIComponent({json.dumps(match_id)})")
+
+    def _hwnd(self) -> int:
+        try:
+            return int(self.window.native.Handle.ToInt64())
+        except Exception:
+            return 0
 
     def _start_tray(self) -> bool:
         with self._tray_lock:
