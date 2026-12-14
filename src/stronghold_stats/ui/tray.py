@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,19 @@ class WindowController:
     def attach(self, window: Any) -> None:
         self.window = window
         window.events.closing += self._on_closing
+        threading.Thread(target=self._watch_show_requests, name="show-requests", daemon=True).start()
+
+    def _watch_show_requests(self) -> None:
+        """A second launch leaves a request file: bring this window forward instead."""
+        from stronghold_stats.ui.environment import SHOW_REQUEST
+
+        request = self.api.db.db_path.parent / SHOW_REQUEST
+        request.unlink(missing_ok=True)
+        while not self.quitting:
+            if request.exists():
+                request.unlink(missing_ok=True)
+                self._logged(self.show)()
+            time.sleep(0.5)
 
     # ---------- closing ----------
 

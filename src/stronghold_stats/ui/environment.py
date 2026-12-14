@@ -79,3 +79,33 @@ def require_webview2() -> bool:
 def report_crash(log_dir: Path) -> None:
     path = log_error(log_dir, traceback.format_exc())
     message_box(f"复盘窗口意外退出。\n\n错误详情已保存到：\n{path}")
+
+
+# ---------- single instance ----------
+
+_MUTEX_NAME = "Local\\StrongholdReviewWindow"
+_ERROR_ALREADY_EXISTS = 183
+_mutex_handle = None
+SHOW_REQUEST = "show_window.request"
+
+
+def claim_single_instance(data_dir: Path, name: str = _MUTEX_NAME) -> bool:
+    """True for the first copy. A second copy asks the first to show its window."""
+    global _mutex_handle
+    if sys.platform != "win32":
+        return True
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+    handle = kernel32.CreateMutexW(None, False, name)
+    if handle and ctypes.get_last_error() != _ERROR_ALREADY_EXISTS:
+        _mutex_handle = handle  # held for the life of the process
+        return True
+    if handle:
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / SHOW_REQUEST).write_text(datetime.now().isoformat(), encoding="utf-8")
+    except OSError:
+        pass
+    return False

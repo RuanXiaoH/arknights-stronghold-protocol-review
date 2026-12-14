@@ -355,6 +355,8 @@ def launch_window(
     from stronghold_stats.ui import environment
 
     log_dir = Path(db_path).parent / "logs"
+    if not environment.claim_single_instance(Path(db_path).parent):
+        return  # already running: the open copy shows its window instead
     if not environment.require_webview2():
         return
     try:
