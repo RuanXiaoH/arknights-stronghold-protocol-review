@@ -121,21 +121,19 @@ class StatsApi:
             path = self._recording.stop()
             return import_capture(self.db, path) if path else []
 
+    def _recording_name(self) -> str:
+        session = self._recording
+        return session.current[1].writer.path.name if session.current else ""
+
     def network_action(self, action: str, name: str = "") -> dict:
+        """Import an earlier recording. Live recording is run by the background recorder."""
         with self._capture_lock:
             session = self._recording
-            if action == "start":
-                if not self.get_settings()["network_capture_enabled"]:
-                    raise ValueError("请先开启网络抓包")
-                session.start()
-                return {"ids": []}
-            if action == "stop":
-                return {"ids": self._stop_recording()}
-            if action == "import" and not session.current:
+            if action == "import" and name and name != self._recording_name():
                 for path in session.directory.glob("*.pcap"):
                     if path.name == name and path.resolve().parent == session.directory.resolve():
                         return {"ids": import_capture(self.db, path)}
-            raise ValueError("请先停止录制并选择本地抓包文件")
+            raise ValueError("请选择一个已结束的本地录制文件")
 
     def get_network_capture_status(self) -> dict[str, Any]:
         status = capture_status()
@@ -145,7 +143,12 @@ class StatsApi:
             status["recording"] = bool(session.current)
             status["packets"] = session.current[1].writer.packets if session.current else 0
             status["warning"] = session.warning
-            status["files"] = sorted((p.name for p in session.directory.glob("*.pcap")), reverse=True)
+            current = self._recording_name()
+            status["files"] = sorted(
+                (p.name for p in session.directory.glob("*.pcap") if p.name != current),
+                reverse=True,
+            )
+        status["background"] = self.background.status() if self.background else {}
         return status
 
     def get_auto_record_status(self) -> dict[str, Any]:

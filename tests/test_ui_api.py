@@ -492,7 +492,7 @@ def test_network_import_offline_and_preserve_after_sync(tmp_path, monkeypatch):
     db.init_db()
     api = StatsApi(db)
     with pytest.raises(ValueError):
-        api.network_action("start")
+        api.network_action("start")  # live recording is automatic now
     with pytest.raises(ValueError):
         api.network_action("import", "../test.pcap")
     folder = tmp_path / "captures"

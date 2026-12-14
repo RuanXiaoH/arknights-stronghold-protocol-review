@@ -88,14 +88,32 @@
         title = "抓包环境异常";
         meta.push(`<span>${escapeHtml(ns.error)}</span>`);
       } else {
-        dotCls = enabled ? "skland-dot ok" : "skland-dot";
-        title = enabled ? "已允许抓包，尚未录制" : "抓包环境就绪（未开启）";
+        dotCls = "skland-dot";
+        title = "抓包环境就绪（未开启，当前用截图识别）";
+        if (enabled) {
+          dotCls = "skland-dot warn";
+          title = "已开启，后台录制即将开始…";
+        }
         meta.push(`<span>${escapeHtml(ns.npcap_version || "Npcap")}</span>`);
         meta.push(`<span>可用网卡 <b class="num">${Number(ns.adapter_count || 0)}</b></span>`);
         meta.push(`<span>游戏进程 <b>${ns.game_running ? "运行中" : "未运行"}</b></span>`);
       }
     }
-    if (ns?.recording) title = `正在录制 · 已收 ${ns.packets} 包`;
+    if (ns?.recording) {
+      dotCls = "skland-dot ok";
+      title = ns.game_running
+        ? `后台录制中 · 本局已收 ${Number(ns.packets || 0)} 包`
+        : "后台录制中 · 等待游戏启动";
+    }
+    const bg = ns?.background || {};
+    if (enabled && !ns?.recording && bg.fallback_reason) {
+      dotCls = "skland-dot err";
+      title = "抓包无法启动，已改用截图识别";
+      meta.push(`<span>${escapeHtml(bg.fallback_reason)}</span>`);
+    }
+    if (bg.last_import_at) {
+      meta.push(`<span>上次自动导入 <b class="num">${escapeHtml(bg.last_import_at.replace("T", " ").slice(5, 16))}</b></span>`);
+    }
     if (ns?.warning) meta.push(escapeHtml(ns.warning));
     return `
       <div class="skland-status-left">
@@ -105,12 +123,6 @@
         </div>
         <div class="skland-status-meta">${meta.join("")}</div>
       </div>
-      <div class="skland-status-actions">
-        <button type="button" id="netRecord" class="btn-accent settings-btn"
-          ${!ns?.recording && (!enabled || !ns?.npcap_installed) ? "disabled" : ""}>
-          ${ns?.recording ? "停止并导入" : "开始录制"}</button>
-        <button type="button" id="setNetRecheck" class="btn-ghost settings-btn">刷新状态</button>
-      </div>
     `;
   }
 
@@ -119,7 +131,7 @@
     const files = el("netFiles");
     if (files) {
       files.replaceChildren(...(ns?.files || []).map(name => new Option(name, name)));
-      el("netImport").disabled = !!ns?.recording || !files.length;
+      el("netImport").disabled = !files.length;
     }
     const bar = el("setNetStatusBar");
     if (bar) bar.innerHTML = renderNetStatusHtml();
@@ -402,7 +414,7 @@
             <div class="setting-info">
               <div class="setting-title">启用网络抓包数据源</div>
               <div class="setting-desc">
-                匹配前开始录制，结算后停止并导入。关闭开关或退出窗口也会结束录制并保存。点击刷新状态可查看收包数。
+                开启后，复盘窗口打开期间会自动在后台录制，每局结算后自动导入，不需要手动操作。关闭后改用截图识别（数据不全，记录可能有误）。
               </div>
             </div>
             <div class="setting-control">
@@ -415,7 +427,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-title">导入已有录制</div>
-              <div class="setting-desc">读取 data/captures 中的 .pcap 文件，无需开启录制。导入后在对局详情查看逐回合防守。</div>
+              <div class="setting-desc">一般用不到：自动导入失败时，可以从 data/captures 里选一个以前的录制手动重新导入。</div>
             </div>
             <div class="setting-control">
               <select id="netFiles" aria-label="本地录制文件"></select>
@@ -574,15 +586,12 @@
       });
 
       root.addEventListener("click", async (e) => {
-        if (e.target.closest("#netRecord, #netImport")) {
+        if (e.target.closest("#netImport")) {
           const store = window.SH.store;
-          const action = e.target.closest("#netImport") ? "import" :
-            store.state.netCaptureStatus?.recording ? "stop" : "start";
-          el("netRecord").disabled = el("netImport").disabled = true;
+          el("netImport").disabled = true;
           try {
-            const res = await window.SH.core.getApi().network_action(action, el("netFiles").value);
-            if (action === "start") toast("录制已开始，请保持窗口打开", "ok");
-            else if (!res.ids.length) toast("未识别到对局，请检查录制是否包含开局", "err");
+            const res = await window.SH.core.getApi().network_action("import", el("netFiles").value);
+            if (!res.ids.length) toast("未识别到对局，请检查录制是否包含开局", "err");
             else {
               await store.bootstrapFiltersAndOptions(true);
               store.notify("synced");
@@ -602,10 +611,6 @@
         }
         if (e.target.closest("#setSklandSyncNow")) {
           window.SH.store.syncSkland();
-          return;
-        }
-        if (e.target.closest("#setNetRecheck")) {
-          window.SH.store.loadNetCaptureStatus();
           return;
         }
         if (e.target.closest("#setSklandSaveCred")) {
@@ -640,6 +645,20 @@
     });
   }
 
+  // Keep the capture card live while the settings page is open.
+  let netTimer = null;
+  function pollNetWhileVisible() {
+    if (netTimer) return;
+    netTimer = setInterval(() => {
+      if (window.SH.router.current().view !== "settings") {
+        clearInterval(netTimer);
+        netTimer = null;
+        return;
+      }
+      window.SH.store.loadNetCaptureStatus();
+    }, 3000);
+  }
+
   async function onEnter() {
     await Promise.all([
       window.SH.store.loadSettings(),
@@ -648,6 +667,7 @@
     renderSettingsView();
     replayStagger(el("settingsRoot"));
     window.SH.store.loadNetCaptureStatus();
+    pollNetWhileVisible();
   }
 
   function init() {
