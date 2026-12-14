@@ -13,7 +13,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "skland_sync_wait_sec": 8,
     "skland_auto_sync_on_launch": False,
     "network_capture_enabled": False,
+    # "" until the first-run guide picks one; "network" or "screenshot" afterwards.
+    "capture_mode": "",
+    "onboarding_done": False,
 }
+
+CAPTURE_MODES = ("", "network", "screenshot")
 
 
 def _to_bool(value: Any, default: bool) -> bool:
@@ -36,6 +41,11 @@ def _to_int_clamped(value: Any, default: int, lo: int, hi: int) -> int:
     except (TypeError, ValueError):
         return default
     return max(lo, min(hi, iv))
+
+
+def _to_choice(value: Any, default: str, choices: tuple[str, ...]) -> str:
+    s = str(value).strip().lower() if isinstance(value, str) else default
+    return s if s in choices else default
 
 
 def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -67,6 +77,13 @@ def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
         "network_capture_enabled": _to_bool(
             src.get("network_capture_enabled"),
             DEFAULT_SETTINGS["network_capture_enabled"],
+        ),
+        "capture_mode": _to_choice(
+            src.get("capture_mode"), DEFAULT_SETTINGS["capture_mode"], CAPTURE_MODES
+        ),
+        "onboarding_done": _to_bool(
+            src.get("onboarding_done"),
+            DEFAULT_SETTINGS["onboarding_done"],
         ),
     }
 

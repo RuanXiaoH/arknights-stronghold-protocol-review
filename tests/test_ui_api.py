@@ -409,6 +409,8 @@ def test_stats_api_settings_and_credentials(tmp_path: Path, monkeypatch: pytest.
     assert defaults["skland_auto_sync_after_match"] is True
     assert defaults["skland_sync_wait_sec"] == 8
     assert defaults["skland_auto_sync_on_launch"] is False
+    assert defaults["capture_mode"] == ""
+    assert defaults["onboarding_done"] is False
 
     # Partial update + clamping + persistence
     updated = api.update_settings(
@@ -425,6 +427,12 @@ def test_stats_api_settings_and_credentials(tmp_path: Path, monkeypatch: pytest.
     assert updated["skland_auto_sync_on_launch"] is True
     assert settings_file.is_file()
     assert api.get_settings() == updated
+
+    # First-run guide: capture mode is validated, onboarding flag persists
+    guided = api.update_settings({"capture_mode": "Screenshot", "onboarding_done": True})
+    assert guided["capture_mode"] == "screenshot"
+    assert guided["onboarding_done"] is True
+    assert api.update_settings({"capture_mode": "bogus"})["capture_mode"] == ""
 
     # Save & clear Skland credentials via stub client
     class _BindingClient:

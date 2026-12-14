@@ -11,6 +11,8 @@
     skland_sync_wait_sec: 8,
     skland_auto_sync_on_launch: false,
     network_capture_enabled: false,
+    capture_mode: "",
+    onboarding_done: true, // only the loaded settings may open the guide
   };
 
   const state = {

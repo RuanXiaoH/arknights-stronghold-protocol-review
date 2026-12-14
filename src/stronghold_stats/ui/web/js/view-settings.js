@@ -170,7 +170,7 @@
         refreshNetStatusOnly();
         return;
       }
-      await window.SH.store.updateSettings({ network_capture_enabled: true });
+      await window.SH.store.updateSettings({ network_capture_enabled: true, capture_mode: "network" });
       toast("已允许抓包，点击开始录制后生效", "ok", 5000);
       refreshNetStatusOnly();
     };
@@ -196,6 +196,12 @@
     if (cancelBtn) cancelBtn.focus();
   }
 
+  function captureModeText(s) {
+    if (s.capture_mode === "network") return "<b>网络抓包</b>";
+    if (s.capture_mode === "screenshot") return "<b>截图识别</b>（数据不全，记录可能有误）";
+    return "<b>未选择</b>";
+  }
+
   function renderSettingsView() {
     const root = el("settingsRoot");
     if (!root) return;
@@ -214,6 +220,24 @@
         <h1>设置</h1>
         <span class="settings-page-note">修改将自动保存到本地配置</span>
       </div>
+
+      <!-- 0. 配置引导 -->
+      <section class="card settings-card">
+        <div class="settings-card-head">
+          <h2>数据来源与配置引导</h2>
+        </div>
+        <div class="settings-rows">
+          <div class="setting-row ob-entry-row">
+            <div class="setting-info">
+              <div class="setting-title">当前数据来源：<span id="setCaptureModeText">${captureModeText(s)}</span></div>
+              <div class="setting-desc">重新选择网络抓包或截图识别，并检查森空岛连接</div>
+            </div>
+            <div class="setting-control">
+              <button type="button" id="setRunOnboarding" class="btn-accent settings-btn">重新运行配置引导</button>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- 1. 界面与交互 -->
       <section class="card settings-card">
@@ -430,6 +454,8 @@
     if (waitRow) waitRow.classList.toggle("is-disabled", s.skland_auto_sync_after_match === false);
     const launchEl = el("setSklandAutoLaunch");
     if (launchEl) launchEl.checked = Boolean(s.skland_auto_sync_on_launch);
+    const modeText = el("setCaptureModeText");
+    if (modeText) modeText.innerHTML = captureModeText(s);
     refreshNetStatusOnly();
   }
 
@@ -523,9 +549,9 @@
             openNetRiskDialog();
           } else {
             window.SH.store
-              .updateSettings({ network_capture_enabled: false })
+              .updateSettings({ network_capture_enabled: false, capture_mode: "screenshot" })
               .then(() => window.SH.store.loadNetCaptureStatus());
-            toast("已关闭网络抓包", "ok");
+            toast("已关闭网络抓包，改用截图识别（数据不全，记录可能有误）", "ok", 5000);
           }
           return;
         }
@@ -568,6 +594,10 @@
           } finally {
             await store.loadNetCaptureStatus();
           }
+          return;
+        }
+        if (e.target.closest("#setRunOnboarding")) {
+          if (window.SH.onboarding) window.SH.onboarding.open();
           return;
         }
         if (e.target.closest("#setSklandSyncNow")) {
@@ -627,5 +657,6 @@
   window.SH.settings = {
     init,
     onEnter,
+    NET_RISK_ITEMS,
   };
 })();

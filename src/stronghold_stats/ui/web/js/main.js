@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { core, store, router, overview, match, settings } = window.SH;
+  const { core, store, router, overview, match, settings, onboarding } = window.SH;
 
   let resizeTimer = null;
   function handleResize() {
@@ -15,6 +15,7 @@
 
   async function startApp() {
     await store.init();
+    if (onboarding) onboarding.maybeOpen();
     router.init((route) => {
       if (route.view === "overview") {
         overview.onEnter();
@@ -33,6 +34,7 @@
     overview.init();
     match.init();
     if (settings) settings.init();
+    if (onboarding) onboarding.init();
 
     window.addEventListener("resize", handleResize);
     if (typeof ResizeObserver === "function") {

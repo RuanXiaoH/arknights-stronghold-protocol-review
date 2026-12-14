@@ -1,0 +1,394 @@
+/* ==========================================================
+   First-run setup guide — Rhodes Tactical HUD
+   ========================================================== */
+body.ob-lock { overflow: hidden; }
+
+.ob-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.ob-shell {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 56px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-top: 2px solid var(--accent);
+}
+
+/* ---- header: brand + stepper ---- */
+.ob-top {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.ob-steps {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-steps li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 2px solid var(--line-strong);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ob-step-num {
+  font-family: var(--label-font);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.ob-steps li.is-done { color: var(--text-2); border-top-color: var(--text-2); }
+.ob-steps li.is-active { color: var(--accent); border-top-color: var(--accent); font-weight: 700; }
+
+/* ---- body ---- */
+.ob-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 26px 28px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ob-hero h1 {
+  margin: 4px 0 10px;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ob-kicker {
+  font-family: var(--label-font);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: var(--accent);
+}
+
+.ob-lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.ob-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ob-todo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ob-todo-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+}
+
+.ob-todo-num {
+  font-family: var(--num-font);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--accent);
+  min-width: 28px;
+}
+
+.ob-todo-item div { display: flex; flex-direction: column; gap: 2px; }
+.ob-todo-item b { font-size: 13.5px; color: var(--text); }
+.ob-todo-item span { font-size: 12px; color: var(--text-2); }
+
+.ob-step-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ob-step-head p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+/* ---- data source choice cards ---- */
+.ob-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.ob-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.ob-choice:hover { border-color: var(--text-2); }
+
+.ob-choice.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.ob-choice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ob-choice-title {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ob-radio {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--text-2);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ob-choice.is-selected .ob-radio { border-color: var(--accent); }
+.ob-choice.is-selected .ob-radio::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.ob-choice-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.ob-choice-lines span::before {
+  content: "— ";
+  color: var(--muted);
+}
+
+.tag.tag-accent {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+/* ---- env status / panels ---- */
+.ob-env {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.ob-env-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ob-env-meta { font-size: 12px; line-height: 1.6; color: var(--text-2); }
+.ob-env-meta b { color: var(--text); }
+.ob-env-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+.ob-panel {
+  padding: 14px 16px 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.ob-panel-title {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ob-warn {
+  position: relative;
+  padding: 14px 16px 6px 22px;
+  background: rgba(255, 204, 0, 0.06);
+  border: 1px solid rgba(255, 204, 0, 0.42);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+.ob-warn::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: repeating-linear-gradient(-45deg, var(--accent) 0 4px, #111 4px 8px);
+}
+
+.ob-warn-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.ob-warn-title svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ob-warn ul {
+  margin: 8px 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text);
+}
+
+.ob-warn p { margin: 0; }
+
+/* ---- Skland ---- */
+.ob-cred-row .skland-cred-input { padding-right: 10px; }
+
+.ob-howto {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.ob-howto b { color: var(--text); }
+
+.ob-howto code {
+  padding: 1px 5px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  font-family: var(--label-font), monospace;
+  font-size: 11.5px;
+  color: var(--accent);
+  user-select: all;
+}
+
+/* ---- summary ---- */
+.ob-summary {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+}
+
+.ob-summary-row {
+  display: grid;
+  grid-template-columns: 90px 160px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.ob-summary-row + .ob-summary-row { border-top: 1px solid var(--line); }
+.ob-summary-key { color: var(--muted); font-size: 12px; }
+.ob-summary-val { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 700; }
+.ob-summary-note { color: var(--text-2); font-size: 12px; }
+
+/* ---- footer ---- */
+.ob-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.ob-foot-right { display: flex; gap: 10px; }
+.ob-foot .settings-btn { height: 32px; padding: 0 16px; font-size: 13px; }
+.ob-foot .btn-accent:disabled {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+  color: var(--muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.ob-skip {
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.ob-skip:hover { color: var(--text-2); text-decoration: underline; }
+
+/* ---- settings page entry ---- */
+.ob-entry-row .setting-desc b { color: var(--text); }
+
+@media (max-width: 720px) {
+  .ob-choices { grid-template-columns: 1fr; }
+  .ob-steps li { font-size: 0; gap: 0; }
+  .ob-steps li .ob-step-num { font-size: 11px; }
+  .ob-summary-row { grid-template-columns: 1fr; gap: 4px; }
+  .ob-env { flex-direction: column; align-items: stretch; }
+}
