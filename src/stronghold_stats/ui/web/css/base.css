@@ -571,3 +571,12 @@ svg {
     transition: none !important;
   }
 }
+
+/* Background recording indicator (next to the Skland pill) */
+.record-pill {
+  padding-right: 10px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.record-pill:hover { border-color: var(--text-2); color: var(--text); }
+.record-pill.is-fallback { border-color: rgba(255, 204, 0, 0.42); }

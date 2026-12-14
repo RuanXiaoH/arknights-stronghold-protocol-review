@@ -303,6 +303,68 @@
     return state.netCaptureStatus;
   }
 
+  // ---------- background recording ----------
+  let recordTimer = null;
+  let lastRecord = null;
+
+  function renderRecordPill() {
+    const pill = el("recordPill");
+    const dot = el("recordDot");
+    const text = el("recordText");
+    const rs = state.recordStatus;
+    if (!pill || !dot || !text) return;
+    pill.classList.toggle("hidden", !rs);
+    if (!rs) return;
+    const fallback = Boolean(rs.fallback_reason);
+    pill.classList.toggle("is-fallback", fallback);
+    if (rs.active === "network") {
+      dot.className = "skland-dot ok";
+      text.textContent = "抓包记录中";
+      pill.title = "后台正在通过网络抓包记录对局";
+    } else if (rs.active === "screenshot") {
+      dot.className = "skland-dot warn";
+      text.textContent = fallback ? "截图记录中（抓包不可用）" : "截图记录中";
+      pill.title = fallback
+        ? rs.fallback_reason
+        : "后台正在通过截图识别记录对局。截图数据不全，记录可能有误";
+    } else {
+      dot.className = "skland-dot";
+      text.textContent = "未记录";
+      pill.title = "尚未选择数据来源，点击打开设置";
+    }
+  }
+
+  async function pollRecordStatus() {
+    const api = getApi();
+    if (!api || !api.get_auto_record_status) return;
+    let rs = null;
+    try {
+      rs = await api.get_auto_record_status();
+    } catch (_err) {
+      return;
+    }
+    const prev = lastRecord;
+    state.recordStatus = rs;
+    lastRecord = rs;
+    renderRecordPill();
+    if (!prev || !rs) return;
+    if (rs.fallback_reason && rs.fallback_reason !== prev.fallback_reason) {
+      toast(rs.fallback_reason, "err", 8000);
+    }
+    const fresh = rs.import_seq !== prev.import_seq || rs.db_marker !== prev.db_marker;
+    if (fresh || rs.refresh_seq !== prev.refresh_seq) {
+      await bootstrapFiltersAndOptions(true);
+      notify("synced");
+      if (fresh) toast("已记录新的对局，可在「对局」页查看", "ok", 5000);
+    }
+  }
+
+  function startRecordPolling() {
+    if (recordTimer) return;
+    pollRecordStatus();
+    recordTimer = setInterval(pollRecordStatus, 4000);
+  }
+
   async function syncSkland(seasonId = "") {
     const api = getApi();
     if (!api || !api.sync_skland || state.syncing) return;
@@ -461,6 +523,7 @@
     ) {
       syncSkland();
     }
+    startRecordPolling();
   }
 
   window.SH.store = {

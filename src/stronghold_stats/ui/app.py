@@ -51,6 +51,7 @@ class StatsApi:
         self.db = db
         self._recording = RecordingSession(db.db_path.parent / "captures")
         self._capture_lock = threading.RLock()
+        self.background = None  # BackgroundRecorder, set by launch_window
         self.auth_file = (
             Path(auth_file) if auth_file is not None else (db.db_path.parent / "skland_auth.json")
         )
@@ -145,6 +146,22 @@ class StatsApi:
             status["packets"] = session.current[1].writer.packets if session.current else 0
             status["warning"] = session.warning
             status["files"] = sorted((p.name for p in session.directory.glob("*.pcap")), reverse=True)
+        return status
+
+    def get_auto_record_status(self) -> dict[str, Any]:
+        """What the background recorder is doing, plus a cheap db change marker."""
+        status: dict[str, Any] = (
+            self.background.status() if self.background else {"active": "", "import_seq": 0}
+        )
+        with self.db._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*), MAX(rowid) FROM matches WHERE is_demo = 0"
+            ).fetchone()
+            latest = conn.execute(
+                "SELECT match_id FROM matches WHERE is_demo = 0 ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+        status["db_marker"] = f"{row[0]}:{row[1]}"
+        status["latest_match_id"] = latest[0] if latest else ""
         return status
 
     def get_skland_status(self) -> dict[str, Any]:
@@ -324,6 +341,9 @@ def launch_window(
         db.ensure_demo_data()
 
     api = StatsApi(db)
+    from stronghold_stats.ui.background import BackgroundRecorder
+
+    api.background = BackgroundRecorder(api)
     index_html = WEB_DIR / "index.html"
     if not index_html.is_file():
         raise FileNotFoundError(f"Frontend entry not found: {index_html}")
@@ -342,6 +362,6 @@ def launch_window(
         background_color="#0b0f15",
     )
     try:
-        webview.start(gui="edgechromium")
+        webview.start(gui="edgechromium", func=api.background.start)
     finally:
-        api._stop_recording()
+        api.background.stop()

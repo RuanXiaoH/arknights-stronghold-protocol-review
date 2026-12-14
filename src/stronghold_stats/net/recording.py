@@ -1,12 +1,14 @@
 """Shared local pcap recorder for the desktop app and CLI."""
 import json
 import threading
+import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 from . import FrameAssembler, GameSockets, PcapWriter, Segment
 from .live import FlowGate, LiveCapture
+from .messages import SCENE, decode_scene
 from .npcap import Npcap
 from .replay import sidecar_path
 
@@ -21,6 +23,8 @@ class Recorder:
         self.frames: Counter[tuple[str, str, int]] = Counter()
         self.lock = threading.Lock()
         self.started_at = datetime.now().isoformat(timespec="seconds")
+        # monotonic time of the latest "settle" scene: a match just ended
+        self.settled_at: float | None = None
 
     def on_packet(self, segment: Segment, direction: str) -> None:
         with self.lock:
@@ -28,6 +32,15 @@ class Recorder:
             for item in self.assembler.feed(segment, direction):
                 server = f"{item.server[0]}:{item.server[1]}"
                 self.frames[(server, item.frame.direction, item.frame.message_id)] += 1
+                if item.frame.direction == "down" and item.frame.message_id == SCENE:
+                    self._check_settle(item.frame.body)
+
+    def _check_settle(self, body: bytes) -> None:
+        try:
+            if decode_scene(body).phase == "settle":
+                self.settled_at = time.monotonic()
+        except Exception:  # a decode failure must never stop the recording
+            pass
 
     def write_sidecar(self, adapters: list[str]) -> None:
         payload = {
@@ -83,4 +96,8 @@ class RecordingSession:
             recorder.write_sidecar([a.description or a.name for a in live.adapters])
         finally:
             recorder.close()
+        if not recorder.writer.packets:  # nothing from the game: drop the empty file
+            for path in (recorder.writer.path, sidecar_path(recorder.writer.path)):
+                path.unlink(missing_ok=True)
+            return None
         return recorder.writer.path
