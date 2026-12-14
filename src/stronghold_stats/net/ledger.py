@@ -49,7 +49,14 @@ class Ledger:
                         before = previous["battle_bonds"].get("16")
                         after = s["bonds"].get("16")
                         if before and after and before["active"]:
-                            gain = after["permanent"] // 10 - before["permanent"] // 10
+                            start = before["permanent"]
+                            end = previous.get("battle_vision_end")
+                            if end is not None:
+                                # Battle layers pay nothing; only the crossings after the battle count.
+                                previous["vision_split"] = dict(battle=end - start,
+                                                                rest=after["permanent"] - end)
+                                start = max(start, end)
+                            gain = after["permanent"] // 10 - start // 10
                             if gain > 0:
                                 previous["expected_vision"] = 2 * gain
             self.last = None

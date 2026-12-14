@@ -111,3 +111,30 @@ def test_two_copies_of_an_operator_stay_apart():
     units = damage_report(battle)["14"]["units"]
     assert [(u["code"], u["damage"]) for u in units] == [(251, 3_000_000), (257, 2_300_000), (257, 2_200_000)]
     assert [r["damage"] for r in damage_stats(battle)] == [3_000_000, 2_300_000, 2_200_000]
+
+
+def test_battle_covenant_layers_are_decoded():
+    body = struct.pack("!iB", 9, 3) + _actions([(12, (3, 16, 0, 2, 606)), (3, (100, 259, 1, 3))])
+    msg = decode_up_step(body)
+    assert msg.bonds == [(3, 16, 606)] and len(msg.damage) == 1
+
+
+def test_r14_vision_counts_only_after_battle_layers():
+    b = MatchBuilder()
+    b.summary.self_uid = 3
+    b._boss_round = 14
+    b.ledger.rounds[14] = dict(battle_bonds={"16": dict(active=True, permanent=604, temporary=0, units=2)})
+    b.feed(Frame("up", 341, struct.pack("!iB", 1, 3) + _actions([(12, (1, 16, 0, 2, 89))])))
+    assert b.ledger.rounds[14]["battle_vision_end"] == 604  # a teammate's layers do not count
+    b.feed(Frame("up", 341, struct.pack("!iB", 2, 3) + _actions([(12, (3, 16, 0, 3, 607))])))
+    assert b.ledger.rounds[14]["battle_vision_end"] == 607
+
+
+CAPTURE_1208 = ROOT / "data" / "captures" / "20261208_183101.pcap"
+
+
+@pytest.mark.skipif(not CAPTURE_1208.exists(), reason="local recording")
+def test_r14_vision_split_on_recording():
+    (battle,) = [b for b in battles(CAPTURE_1208) if 14 in b.economy]
+    row = battle.economy[14]
+    assert row["vision_split"] == dict(battle=0, rest=6) and row["expected_vision"] == 2

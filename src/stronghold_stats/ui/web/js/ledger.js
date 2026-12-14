@@ -122,7 +122,10 @@
         b ? (b.active ? "已激活" : "未激活") : null, b?.units,
         changes.length ? signed(sum(changes,c => c.delta)) : null];
     });
-    const note = round === 14 && s.expected_vision
+    const split = s.vision_split;
+    const note = split
+      ? `<p class="ledger-note">远见：战斗中叠 ${split.battle} 层（不给钱），战斗结束后叠 ${split.rest} 层，按跨层应得 ${s.expected_vision ?? 0} G。</p>`
+      : round === 14 && s.expected_vision
       ? '<p class="ledger-note">远见跨层发生在战斗还是休整期尚未确认，未计入额外收入。</p>'
       : s.expected_vision ? `<p class="ledger-note">开战至下一回合备战，远见按层数应得 ${s.expected_vision} G，实际到账未确认。</p>` : "";
     return table(["盟约","开战永久","开战状态","人数","战斗上报永久增量"], body) + note;

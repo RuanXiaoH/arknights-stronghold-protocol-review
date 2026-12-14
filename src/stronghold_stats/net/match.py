@@ -66,6 +66,10 @@ class RoundStats:
         return self.seats.setdefault(uid, SeatRound())
 
 
+VISION = "16"  # 远见
+VISION_BATTLE_ROUND = 14
+
+
 @dataclass
 class BossDamage:
     """Damage seen by this client in one boss round (341 up + 344/348 board).
@@ -207,6 +211,22 @@ class MatchBuilder:
         elif isinstance(msg, DownSteps):
             self._down_steps(msg)
 
+    def _battle_vision(self, msg: UpStep) -> None:
+        """远见 layers at the end of the R14 battle. Layers gained in that battle pay
+        nothing; layers gained after it, before R15, still pay (player-verified rule)."""
+        if self._boss_round != VISION_BATTLE_ROUND:
+            return
+        row = self.ledger.rounds.get(self._boss_round)
+        start = ((row or {}).get("battle_bonds") or {}).get(VISION)
+        if not start:
+            return
+        me = self.summary.self_uid if self.summary.self_uid is not None else msg.uid
+        end = row.get("battle_vision_end", start["permanent"])
+        for seat, bond, layers in msg.bonds:
+            if seat == me and str(bond) == VISION:
+                end = max(end, layers)
+        row["battle_vision_end"] = end
+
     def _track_pieces(self) -> None:
         snap = self.ledger.last
         if snap and snap.get("seat") == self.summary.self_uid and snap.get("pieces"):
@@ -220,6 +240,7 @@ class MatchBuilder:
         return self.summary.boss_damage.setdefault(n, BossDamage(n))
 
     def _up_step(self, msg: UpStep, time: float) -> None:
+        self._battle_vision(msg)
         if not msg.damage:
             return
         boss = self._boss()

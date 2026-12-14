@@ -26,6 +26,7 @@ UP_STEP = 341  # up: lockstep actions reported by this client (boss damage)
 DOWN_STEPS = 344  # down: batch of lockstep steps
 DOWN_STEP = 348  # down: one lockstep step (official damage board)
 DAMAGE_OP = 3  # 341 action: (damage, attacker instance, source, player)
+BOND_OP = 12  # 341 action: (seat, covenant id, 0, step, permanent layers after the step)
 BOARD_OP = 20  # 344/348 action: n x (player, chess code, damage)
 
 # Scene state byte -> phase name.
@@ -482,15 +483,19 @@ class UpStep:
     seq: int
     uid: int
     damage: list[Damage]
+    # Covenant layers gained in battle: (seat, covenant id, permanent layers after the gain).
+    bonds: list[tuple[int, int, int]] = field(default_factory=list)
 
 
 def decode_up_step(body: bytes) -> UpStep:
     r = Reader(body)
     seq = r.i32()
     uid = r.u8()
-    damage = [Damage(*p) for op, p in _actions(r) if op == DAMAGE_OP and len(p) == 4]
+    actions = _actions(r)
     r.finish()
-    return UpStep(seq, uid, damage)
+    damage = [Damage(*p) for op, p in actions if op == DAMAGE_OP and len(p) == 4]
+    bonds = [(p[0], p[1], p[4]) for op, p in actions if op == BOND_OP and len(p) == 5]
+    return UpStep(seq, uid, damage, bonds)
 
 
 @dataclass(frozen=True)

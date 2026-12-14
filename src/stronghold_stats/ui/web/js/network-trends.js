@@ -30,8 +30,8 @@
     // Provisional schedule inferred from opening snapshots. Deferred funds arrive in R3.
     const deferred = /得闲饮茶|band_lmlee|^老鲤/.test(strategy);
     const base = Math.min(opening, deferred && number <= 3 ? (number === 3 ? 15 : 0) : Math.min(number+3,11));
-    // Attribute only within the opening balance. R14 battle vs rest timing is unresolved.
-    const expected = number === 15 ? 0 : previous?.expected_vision ?? 0;
+    // Attribute only within the opening balance. R15 needs the R14 battle / after-battle split.
+    const expected = number === 15 && !previous?.vision_split ? 0 : previous?.expected_vision ?? 0;
     const reward = shop.expected_bounty ?? 0;
     const bounty = reward <= opening-base ? reward : 0;
     const vision = expected <= opening-base-bounty ? expected : 0;
