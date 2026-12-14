@@ -520,3 +520,29 @@ def test_network_import_offline_and_preserve_after_sync(tmp_path, monkeypatch):
     assert rows[1]["boss"] and rows[1]["leaked"] is None
     assert api.delete_match(mid)
     assert db.network_report(mid) is None
+
+
+def test_untrustworthy_capture_is_not_written(tmp_path, monkeypatch):
+    from collections import Counter
+    from stronghold_stats.net import review
+    from stronghold_stats.net.match import MatchSummary
+
+    db = MatchDatabase(tmp_path / "stats.db", tmp_path / "snapshots")
+    db.init_db()
+    good = MatchSummary(mode_id="mode_single_10", self_uid=1, settled=True,
+                        started_at=100, ended_at=1000, frames_ok=500)
+    good.round(1).seat(1).leaked = 0
+    bad = MatchSummary(mode_id="mode_single_10", self_uid=1, started_at=2000, ended_at=3000,
+                       frames_ok=400, decode_errors=Counter({("down", 302): 40}))
+    bad.round(1).seat(1)
+    lost = MatchSummary(mode_id="mode_single_10", self_uid=None, started_at=4000, ended_at=5000,
+                        frames_ok=600)
+    assert review.battle_problem(good) == ""
+    assert "解析出错" in review.battle_problem(bad)
+    assert "座位" in review.battle_problem(lost)
+
+    monkeypatch.setattr(review, "battles", lambda path: [good, bad, lost])
+    problems = []
+    ids = review.import_capture(db, tmp_path / "x.pcap", problems)
+    assert len(ids) == 1 and len(problems) == 2
+    assert len(db.list_matches(include_demo=False)) == 1

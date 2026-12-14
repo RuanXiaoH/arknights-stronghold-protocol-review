@@ -29,10 +29,14 @@ class FakeApi:
         self._capture_lock = threading.RLock()
         self.db = SimpleNamespace(db_path=tmp / "x.db", snapshots_dir=tmp / "snaps")
         self.stopped = 0
+        self.problem = ""
 
-    def _stop_recording(self):
+    def _stop_recording(self, problems=None):
         self.stopped += 1
         self._recording.current = None
+        if self.problem and problems is not None:
+            problems.append(self.problem)
+            return []
         return ["net_1"]
 
     def get_skland_status(self):
@@ -133,3 +137,16 @@ def test_screenshot_mode_reports_matches_the_watcher_saved(tmp_path):
     assert bg.seen == []
     bg.tick()
     assert bg.seen == ["b"]
+
+
+def test_bad_decode_switches_to_screenshot_for_the_session(tmp_path, monkeypatch):
+    api, bg, watchers = make(tmp_path, {"capture_mode": "network", "network_capture_enabled": True})
+    monkeypatch.setattr(background, "SETTLE_GRACE_SEC", 0)
+    bg.tick()
+    api.problem = "解析出错 40/300 条消息"
+    api._recording.current[1].settled_at = time.monotonic()
+    bg.tick()  # import rejects the match
+    assert bg.import_seq == 0 and bg.seen == []
+    bg.tick()
+    assert bg.active == "screenshot" and len(watchers) == 1
+    assert "版本更新" in bg.fallback_reason and api._recording.starts == 1

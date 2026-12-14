@@ -109,6 +109,7 @@ class MatchSummary:
     defeated_boss_rounds: list[int] = field(default_factory=list)
     settled: bool = False
     decode_errors: Counter = field(default_factory=Counter)
+    frames_ok: int = 0  # battle frames that decoded cleanly
     started_at: float = 0.0
     ended_at: float = 0.0
     economy: dict = field(default_factory=dict)
@@ -172,6 +173,7 @@ class MatchBuilder:
             if (frame.direction, frame.message_id) in SHOP_MESSAGES:
                 self.ledger.feed(frame, self.summary.self_uid)
                 self._track_pieces()
+                self.summary.frames_ok += 1
                 return
             msg = decode(frame.direction, frame.message_id, frame.body)
         except WireError:
@@ -183,6 +185,7 @@ class MatchBuilder:
                 if row and row["closing"] is None:
                     row["partial"] = True
             return
+        self.summary.frames_ok += 1
         if msg is None:
             return
         s = self.summary

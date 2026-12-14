@@ -117,10 +117,10 @@ class StatsApi:
                 self._stop_recording()
             return settings
 
-    def _stop_recording(self):
+    def _stop_recording(self, problems: list[str] | None = None):
         with self._capture_lock:
             path = self._recording.stop()
-            return import_capture(self.db, path) if path else []
+            return import_capture(self.db, path, problems) if path else []
 
     def _recording_name(self) -> str:
         session = self._recording

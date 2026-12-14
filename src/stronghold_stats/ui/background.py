@@ -61,6 +61,9 @@ class BackgroundRecorder:
         self.last_import_ids: list[str] = []
         self.last_import_at = ""
         self.error = ""
+        # set when a recording decoded badly (game update?); network stays off
+        # for the rest of this session so no wrong data gets written
+        self.protocol_problem = ""
 
     # ---------- lifecycle ----------
 
@@ -88,6 +91,7 @@ class BackgroundRecorder:
             "last_import_ids": list(self.last_import_ids),
             "last_import_at": self.last_import_at,
             "error": self.error,
+            "protocol_problem": self.protocol_problem,
         }
 
     # ---------- loop ----------
@@ -104,6 +108,14 @@ class BackgroundRecorder:
         settings = load_settings(self.api.settings_file)
         mode = settings.get("capture_mode") or ""
         if mode == "network" and settings.get("network_capture_enabled"):
+            if self.protocol_problem:
+                self.fallback_reason = (
+                    f"游戏数据格式可能已随版本更新而变化（{self.protocol_problem}），"
+                    "本次已改用截图识别，有问题的对局没有写入。录制文件已保留，工具更新后可重新导入。"
+                )
+                self._ensure_watcher()
+                self._check_screenshot_match()
+                return
             if self._ensure_network():
                 self._stop_watcher()
                 self._db_marker = None
@@ -177,7 +189,10 @@ class BackgroundRecorder:
                 self.error = str(exc)
 
     def _import_and_restart(self) -> None:
-        ids = self.api._stop_recording()
+        problems: list[str] = []
+        ids = self.api._stop_recording(problems)
+        if problems:
+            self.protocol_problem = "；".join(problems)
         if ids:
             self._announce(ids)
             self._notify_new(ids[-1])
@@ -187,7 +202,10 @@ class BackgroundRecorder:
     def _finish_network(self) -> None:
         if not self.api._recording.current:
             return
-        ids = self.api._stop_recording()
+        problems: list[str] = []
+        ids = self.api._stop_recording(problems)
+        if problems:
+            self.protocol_problem = "；".join(problems)
         if ids:
             self._announce(ids)
 
