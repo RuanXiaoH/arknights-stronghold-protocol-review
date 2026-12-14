@@ -350,6 +350,18 @@ def launch_window(
     initial_match_id: str = "",
 ) -> None:
     """Open the standalone post-match review window using Windows WebView2."""
+    from stronghold_stats.ui import environment
+
+    log_dir = Path(db_path).parent / "logs"
+    if not environment.require_webview2():
+        return
+    try:
+        _run_window(db_path, snapshots_dir, demo, initial_match_id)
+    except Exception:
+        environment.report_crash(log_dir)
+
+
+def _run_window(db_path: Path, snapshots_dir: Path, demo: bool, initial_match_id: str) -> None:
     import webview
 
     db = MatchDatabase(db_path=db_path, snapshots_dir=snapshots_dir)

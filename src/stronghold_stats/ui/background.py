@@ -153,7 +153,7 @@ class BackgroundRecorder:
             return True
         except Exception as exc:
             self._network_failed_at = time.monotonic()
-            self.fallback_reason = f"网络抓包无法启动，已改用截图识别：{exc}"
+            self.fallback_reason = f"网络抓包无法启动，已改用截图识别：{_explain(exc)}"
             return False
 
     def _rotate_if_done(self) -> None:
@@ -278,6 +278,19 @@ class BackgroundRecorder:
             w.wait(timeout=5)
         except subprocess.TimeoutExpired:
             w.kill()
+
+
+def _explain(exc: Exception) -> str:
+    """Turn capture start errors into something a player can act on."""
+    text = str(exc)
+    if type(exc).__name__ == "NpcapMissing":
+        return "没有安装 Npcap（设置页有下载地址）"
+    if "没有可用于抓包的网卡" in text or "denied" in text.lower() or "拒绝" in text:
+        return (
+            "Npcap 拒绝访问网卡。可能安装时勾选了「仅限管理员使用」：请重新安装 Npcap 并取消"
+            "「Restrict Npcap driver's access to Administrators only」，或右键以管理员身份运行本工具"
+        )
+    return text
 
 
 def _game_running() -> bool:

@@ -150,3 +150,12 @@ def test_bad_decode_switches_to_screenshot_for_the_session(tmp_path, monkeypatch
     bg.tick()
     assert bg.active == "screenshot" and len(watchers) == 1
     assert "版本更新" in bg.fallback_reason and api._recording.starts == 1
+
+
+def test_capture_errors_are_explained():
+    class NpcapMissing(RuntimeError):
+        pass
+
+    assert "没有安装 Npcap" in background._explain(NpcapMissing("x"))
+    assert "管理员" in background._explain(RuntimeError("没有可用于抓包的网卡"))
+    assert background._explain(RuntimeError("别的错误")) == "别的错误"
