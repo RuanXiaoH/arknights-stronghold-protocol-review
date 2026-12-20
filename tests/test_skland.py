@@ -24,6 +24,7 @@ from stronghold_stats.skland import (
     sync_records_to_db,
 )
 from stronghold_stats.storage import MatchDatabase
+from stronghold_stats.skland.client import SklandAuthError, SklandRoleNotFoundError
 
 DUMP_PATH = Path(__file__).resolve().parents[1] / "data" / "skland_dump.json"
 
@@ -179,6 +180,27 @@ def test_skland_client_refresh_retry_binding_and_career_base64():
 
     career = client.get_garrison_career(season_id="act3autochess")
     assert career["career"]["titleTypeCnt"]["COIN"] == 5
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("未查询到游戏角色", SklandRoleNotFoundError),
+    ("未登录", SklandAuthError),
+])
+def test_history_retry_uses_same_uid_only_for_role_not_found(message, expected):
+    calls = []
+
+    def fake_transport(_method, url, _headers, _body, _timeout):
+        calls.append(url)
+        if "/garrison/guide/history-log" in url:
+            return 403, json.dumps({"code": 10001, "message": message}).encode()
+        assert "/garrison/info?uid=2002&activityId=act3autochess" in url
+        return 403, json.dumps({"code": 10001, "message": message}).encode()
+
+    client = SklandClient("test-cred", token="test-token", uid="2002", channel_master_id="2",
+                          transport=fake_transport)
+    with pytest.raises(expected):
+        client.get_garrison_history(season_id="act3autochess")
+    assert len(calls) == (2 if expected is SklandRoleNotFoundError else 1)
 
 
 def test_parse_skland_record_boss_map_non_stack_and_binary_upgrade():

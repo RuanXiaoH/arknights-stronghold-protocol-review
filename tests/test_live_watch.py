@@ -13,6 +13,7 @@ import pytest
 
 from stronghold_stats.models import MatchRecord, RoundRecord
 from stronghold_stats.skland import SklandClient
+from stronghold_stats.skland.client import SklandRoleNotFoundError
 from stronghold_stats.storage import MatchDatabase
 from stronghold_stats.ui import StatsApi
 from stronghold_stats.ui.background import BackgroundRecorder
@@ -30,7 +31,8 @@ def _load_live_watch_module():
     return mod
 
 
-def test_selected_skland_role_is_used_for_manual_and_after_match_sync(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reject_b_history", [False, True])
+def test_selected_skland_role_is_used_for_manual_and_after_match_sync(tmp_path, monkeypatch, reject_b_history):
     mod = _load_live_watch_module()
     monkeypatch.delenv("SKLAND_CRED", raising=False)
     official = {"uid": "1001", "nickName": "官服博士", "channelName": "官服", "channelMasterId": "1"}
@@ -43,15 +45,26 @@ def test_selected_skland_role_is_used_for_manual_and_after_match_sync(tmp_path, 
         if path.endswith("/binding"):
             return {"list": [{"appCode": "arknights", "defaultUid": official["uid"], "bindingList": bindings}]}
         if path.endswith("/resource"):
+            assert "extra_headers" not in kwargs
             return {"versionInfo": {"seasonId": "act3autochess", "versionId": "v1"}}
         if path.endswith("/history-log"):
-            history_roles.append(kwargs["extra_headers"]["sk-game-role"])
+            role_key = kwargs["extra_headers"]["sk-game-role"]
+            history_roles.append(role_key)
+            if reject_b_history and role_key == "2_2002_0":
+                raise SklandRoleNotFoundError("未查询到游戏角色", http_status=403, code=10001)
             return {"records": []}
         if path.endswith("/garrison/info"):
             uid = kwargs["params"]["uid"]
             career_uids.append(uid)
             role = official if uid == official["uid"] else bilibili
-            return {"gameUserInfo": {"name": role["nickName"]}, "career": {"totalSingleBattleCnt": 1}}
+            return {
+                "gameUserInfo": {"name": role["nickName"]},
+                "career": {"totalSingleBattleCnt": 1},
+                "history": {"records": [{
+                    "id": "bilibili_game", "activityId": "act3autochess", "modeType": "SINGLE",
+                    "gameStartTs": "1796999999", "gameEndTs": "1797000050",
+                }] if uid == bilibili["uid"] else []},
+            }
         pytest.fail(f"Unexpected request: {path}")
 
     monkeypatch.setattr(SklandClient, "_request_json", request)
@@ -71,7 +84,10 @@ def test_selected_skland_role_is_used_for_manual_and_after_match_sync(tmp_path, 
     assert not api.auth_file.exists()
 
     assert api.save_skland_credentials(cred, "2002", "2")["ok"]
-    assert api.sync_skland()["career"]["player_name"] == "B 服博士"
+    synced = api.sync_skland()
+    assert synced["career"]["player_name"] == "B 服博士"
+    assert synced["total_records"] == int(reject_b_history)
+    assert bool(db.get_match("skland_bilibili_game")) is reject_b_history
     assert api.list_skland_roles()["ok"]
 
     def switch_during_settlement(_wait):

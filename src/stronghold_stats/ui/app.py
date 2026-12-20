@@ -400,6 +400,9 @@ def launch_window(
 
 
 def _run_window(db_path: Path, snapshots_dir: Path, demo: bool, initial_match_id: str) -> None:
+    from stronghold_stats.ui.environment import prepare_dotnet_bridge
+
+    prepare_dotnet_bridge()
     import webview
 
     db = MatchDatabase(db_path=db_path, snapshots_dir=snapshots_dir)

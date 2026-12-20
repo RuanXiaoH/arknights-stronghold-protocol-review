@@ -54,6 +54,10 @@ class SklandApiError(SklandError):
         self.message = message
 
 
+class SklandRoleNotFoundError(SklandApiError):
+    """The selected role could not be resolved by a Garrison endpoint."""
+
+
 def generate_sign(
     token: str,
     path: str,
@@ -189,6 +193,8 @@ class SklandClient:
         self.token = (token or "").strip()
         self.uid = str(uid or "").strip()
         self.channel_master_id = str(channel_master_id or "1").strip()
+        self._ambiguous_uid = False
+        self._fallback_career: tuple[str, str, str, dict[str, Any]] | None = None
         self.device_id = (device_id or "").strip()
         self.platform = str(platform)
         self.v_name = v_name
@@ -303,6 +309,12 @@ class SklandClient:
 
         api_code = payload.get("code")
         api_msg = str(payload.get("message") or payload.get("msg") or "")
+        if "/garrison/" in path and "未查询到游戏角色" in api_msg:
+            raise SklandRoleNotFoundError(
+                f"森空岛查询卫戍角色失败 (HTTP {status}, code={api_code}): {api_msg}",
+                http_status=status,
+                code=api_code if isinstance(api_code, int) else None,
+            )
 
         # Automatic 1-shot token refresh & retry on 401 or retryable 403 token codes
         should_retry = (
@@ -381,6 +393,8 @@ class SklandClient:
             )
             self.uid = selected["uid"]
             self.channel_master_id = selected["channel_master_id"]
+        self._ambiguous_uid = sum(uid == self.uid for uid, _ in roles) > 1
+        self._fallback_career = None
         return {**selected, "roles": list(roles.values()), "binding_list": binding_list}
 
     def ensure_uid(self) -> str:
@@ -404,21 +418,41 @@ class SklandClient:
             "GET",
             "/api/v1/game/garrison/guide/resource",
             params={"seasonId": season_id, "versionId": version_id},
-            extra_headers=self._role_headers(),
         )
 
     def get_garrison_history(self, *, season_id: str = "") -> dict[str, Any]:
         """Fetch Stronghold Protocol recent match history log (`data.records`)."""
-        return self._request_json(
-            "GET",
-            "/api/v1/game/garrison/guide/history-log",
-            params={"seasonId": season_id},
-            extra_headers=self._role_headers(),
-        )
+        try:
+            return self._request_json(
+                "GET",
+                "/api/v1/game/garrison/guide/history-log",
+                params={"seasonId": season_id},
+                extra_headers=self._role_headers(),
+            )
+        except SklandRoleNotFoundError:
+            # The career endpoint includes the same records and takes the bound UID.
+            try:
+                career = self.get_garrison_career(season_id=season_id)
+            except SklandRoleNotFoundError as exc:
+                raise SklandRoleNotFoundError(
+                    f"{exc}。请在森空岛 App 切到该角色，确认「卫戍协议」战绩可查。",
+                    http_status=exc.http_status,
+                    code=exc.code,
+                ) from exc
+            history = career.get("history")
+            if not isinstance(history, dict) or not isinstance(history.get("records"), list):
+                raise SklandApiError("森空岛未返回所选角色的卫戍战绩，请在森空岛 App 核对该角色的战绩。")
+            self._fallback_career = (self.uid, self.channel_master_id, season_id, career)
+            return history
 
     def get_garrison_career(self, *, season_id: str = "") -> dict[str, Any]:
         """Fetch Stronghold Protocol career statistics (automatically decodes base64 content)."""
         uid = self.ensure_uid()
+        if self._ambiguous_uid:
+            raise SklandApiError("森空岛的多个区服绑定了相同 UID，生涯接口无法区分这两个角色。")
+        cached, self._fallback_career = self._fallback_career, None
+        if cached is not None and cached[:3] == (uid, self.channel_master_id, season_id):
+            return cached[3]
         data = self._request_json(
             "GET",
             "/api/ms/game/arknights/garrison/info",

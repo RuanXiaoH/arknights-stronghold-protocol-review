@@ -81,6 +81,72 @@ def report_crash(log_dir: Path) -> None:
     message_box(f"复盘窗口意外退出。\n\n错误详情已保存到：\n{path}")
 
 
+# ---------- .NET bridge ----------
+#
+# pywebview drives WebView2 through pythonnet (.NET Framework). Inside the
+# Python process .NET can treat the OneDrive folder as a network location and
+# refuse to load assemblies from it ("loadFromRemoteSources"); pythonnet then
+# only says "Failed to resolve Python.Runtime.Loader.Initialize". The same
+# files load fine from a local folder, so the .NET assemblies are loaded from
+# copies in %LOCALAPPDATA%.
+
+
+def _local_copy(src: Path) -> Path:
+    import hashlib
+    import os
+    import shutil
+
+    base = os.environ.get("LOCALAPPDATA")
+    if not base:
+        return src
+    st = src.stat()
+    tag = hashlib.sha1(f"{src}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:12]
+    dst = Path(base) / "StrongholdStats" / "dotnet" / tag / src.name
+    try:
+        if not (dst.is_file() and dst.stat().st_size == st.st_size):
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_suffix(".tmp")
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, dst)
+        return dst
+    except OSError:
+        return src
+
+
+def prepare_dotnet_bridge() -> None:
+    """Load pythonnet's and pywebview's .NET assemblies from local copies.
+
+    Must run before pywebview starts its GUI backend (which imports ``clr``).
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        import pythonnet
+        import webview.util
+        from clr_loader.netfx import NetFx
+    except ImportError:
+        return
+
+    if not getattr(pythonnet, "_LOADED", False) and getattr(pythonnet, "_RUNTIME", None) is None:
+
+        class _LocalNetFx(NetFx):
+            def get_assembly(self, assembly_path):
+                return super().get_assembly(str(_local_copy(Path(assembly_path))))
+
+        pythonnet.set_runtime(_LocalNetFx())
+
+    find = webview.util.interop_dll_path
+    if getattr(find, "_stronghold_local", False):
+        return
+
+    def interop_dll_path(dll_name: str) -> str:
+        path = Path(find(dll_name))
+        return str(_local_copy(path)) if path.suffix.lower() == ".dll" and path.is_file() else str(path)
+
+    interop_dll_path._stronghold_local = True
+    webview.util.interop_dll_path = interop_dll_path
+
+
 # ---------- single instance ----------
 
 _MUTEX_NAME = "Local\\StrongholdReviewWindow"
