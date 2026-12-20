@@ -19,7 +19,7 @@ WEB = SRC / "stronghold_stats" / "ui" / "web"
 
 EDITION = os.environ.get("STRONGHOLD_EDITION", "full")
 LITE = EDITION == "lite"
-FOLDER = "卫戍协议复盘-精简版" if LITE else "卫戍协议复盘"
+FOLDER = "卫戍协议复盘-正式版" if LITE else "卫戍协议复盘-备用版"
 
 # Only the screenshot recogniser uses these.
 SCREENSHOT_PACKAGES = ["cv2", "numpy", "maa", "rapidocr_onnxruntime", "onnxruntime", "shapely",

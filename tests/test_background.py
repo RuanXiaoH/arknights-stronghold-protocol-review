@@ -166,7 +166,7 @@ def test_lite_build_never_starts_the_screenshot_watcher(tmp_path):
     api.latest_match_marker = lambda: ("0:0", "")
     bg.screenshot_ok = False
     bg.tick()
-    assert not watchers and bg.active == "" and "精简版" in bg.fallback_reason
+    assert not watchers and bg.active == "" and "备用版" in bg.fallback_reason
     assert bg.status()["screenshot_available"] is False
     # network failing does not fall back to screenshots either
     save_settings(api.settings_file, {"capture_mode": "network", "network_capture_enabled": True})

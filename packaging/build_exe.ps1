@@ -1,6 +1,6 @@
 ﻿# Build a release folder:
-#   full (default): dist\卫戍协议复盘\卫戍协议复盘.exe
-#   lite          : dist\卫戍协议复盘-精简版\卫戍协议复盘.exe  (no screenshot recognition)
+#   lite          : dist\卫戍协议复盘-正式版\卫戍协议复盘.exe
+#   full (default): dist\卫戍协议复盘-备用版\卫戍协议复盘.exe
 # Run from the repository root:
 #   powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1 [-Edition lite]
 param([ValidateSet("full", "lite")][string]$Edition = "full")
@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller is not installed in .venv (pip ins
 if ($LASTEXITCODE -ne 0) { throw "icon generation failed" }
 
 # PyInstaller empties the output folder, and the app keeps its records in data\ there.
-$folder = if ($Edition -eq "lite") { "卫戍协议复盘-精简版" } else { "卫戍协议复盘" }
+$folder = if ($Edition -eq "lite") { "卫戍协议复盘-正式版" } else { "卫戍协议复盘-备用版" }
 $out = Join-Path $root "dist\$folder"
 $keep = Join-Path $root "dist\data_kept_$Edition"
 if (Test-Path (Join-Path $out "data")) {

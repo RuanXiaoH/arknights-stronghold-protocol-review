@@ -216,7 +216,7 @@
   function captureModeText(s) {
     if (s.capture_mode === "network") return "<b>网络抓包</b>";
     if (s.capture_mode === "screenshot") {
-      return shotOk() ? "<b>截图识别</b>（数据不全，记录可能有误）" : "<b>未选择</b>（精简版不含截图识别）";
+      return shotOk() ? "<b>截图识别</b>（数据不全，记录可能有误）" : "<b>未选择</b>（截图识别需要备用版）";
     }
     return "<b>未选择</b>";
   }
@@ -248,7 +248,7 @@
           <div class="setting-row ob-entry-row">
             <div class="setting-info">
               <div class="setting-title">当前数据来源：<span id="setCaptureModeText">${captureModeText(s)}</span></div>
-              <div class="setting-desc">${shotOk() ? "重新选择网络抓包或截图识别，并检查森空岛连接" : "重新设置网络抓包，并检查森空岛连接。此版本（精简版）不含截图识别"}</div>
+              <div class="setting-desc">${shotOk() ? "重新选择网络抓包或截图识别，并检查森空岛连接" : "重新设置网络抓包，并检查森空岛连接"}</div>
             </div>
             <div class="setting-control">
               <button type="button" id="setRunOnboarding" class="btn-accent settings-btn">重新运行配置引导</button>
@@ -427,7 +427,7 @@
             <div class="setting-info">
               <div class="setting-title">启用网络抓包数据源</div>
               <div class="setting-desc">
-                开启后，复盘窗口打开期间会自动在后台录制，每局结算后自动导入，不需要手动操作。${shotOk() ? "关闭后改用截图识别（数据不全，记录可能有误）。" : "精简版不含截图识别，关闭后不会再自动记录对局。"}
+                开启后，复盘窗口打开期间会自动在后台录制，每局结算后自动导入。${shotOk() ? "关闭后改用截图识别（数据不全，记录可能有误）。" : "正式版关闭抓包后会暂停自动记录。"}
               </div>
             </div>
             <div class="setting-control">
@@ -586,7 +586,7 @@
               .updateSettings({ network_capture_enabled: false, capture_mode: shotOk() ? "screenshot" : "" })
               .then(() => window.SH.store.loadNetCaptureStatus());
             toast(shotOk() ? "已关闭网络抓包，改用截图识别（数据不全，记录可能有误）"
-                           : "已关闭网络抓包，精简版不会再自动记录对局", "ok", 5000);
+                           : "已关闭网络抓包，自动记录已暂停", "ok", 5000);
           }
           return;
         }

@@ -24,7 +24,7 @@
     finishing: false,
   };
 
-  const LITE_NOTE = "此版本（精简版）不含截图识别，需要请下载完整版。";
+  const LITE_NOTE = "需要截图识别时，请下载备用版。";
 
   function shotOk() {
     return window.SH.store.screenshotAvailable();
@@ -67,7 +67,7 @@
         dot = "skland-dot err";
         title = "未检测到 Npcap";
         meta = `抓包需要先安装 Npcap：<b>${escapeHtml(ns.npcap_download_url || "https://npcap.com")}</b>，按默认选项装好后点「重新检测」。` +
-          (shotOk() ? "" : "<br><b>精简版只能靠抓包自动记录对局，没装 Npcap 就不会记录。</b>");
+          (shotOk() ? "" : "<br><b>正式版安装 Npcap 后才能自动记录对局。</b>");
       } else if (ns.error) {
         dot = "skland-dot err";
         title = "抓包环境异常";

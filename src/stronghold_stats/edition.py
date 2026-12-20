@@ -21,4 +21,4 @@ def edition() -> str:
     return "full" if screenshot_available() else "lite"
 
 
-LITE_NO_SCREENSHOT = "此版本（精简版）不含截图识别，需要请下载完整版"
+LITE_NO_SCREENSHOT = "需要截图识别时，请下载备用版"

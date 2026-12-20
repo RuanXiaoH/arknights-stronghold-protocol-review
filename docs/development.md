@@ -17,11 +17,11 @@ python -m venv .venv
 ## 打包
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1              # 完整版 -> dist\卫戍协议复盘
-powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1 -Edition lite # 精简版 -> dist\卫戍协议复盘-精简版
+powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1 -Edition lite # 正式版 -> dist\卫戍协议复盘-正式版
+powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1 -Edition full # 备用版 -> dist\卫戍协议复盘-备用版
 ```
 
-打包时会保留 dist 里已有的 `data/`。精简版不带 OpenCV、MAA、rapidocr、onnxruntime 和 numpy，应用通过 `stronghold_stats.edition` 判断并隐藏截图识别。
+打包时会保留对应目录里的 `data/`。正式版仅打包网络抓包和森空岛所需的依赖，应用通过 `stronghold_stats.edition` 判断截图识别是否可用。
 
 ## 测试
 
