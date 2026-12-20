@@ -169,7 +169,7 @@
       const who = [st.nick_name, st.channel_name].filter(Boolean).map(escapeHtml).join(" · ");
       return `<div class="ob-env"><div class="ob-env-main">
         <div class="skland-status-line"><span class="skland-dot ok"></span><span class="skland-status-title">已连接${who ? ` · ${who}` : ""}</span></div>
-        <div class="ob-env-meta">${st.uid ? `UID <b class="num">${escapeHtml(st.uid)}</b> · ` : ""}如需更换账号，在下方粘贴新的 cred</div>
+        ${st.uid ? `<div class="ob-env-meta">UID <b class="num">${escapeHtml(st.uid)}</b></div>` : ""}
       </div></div>`;
     }
     return `<div class="ob-env"><div class="ob-env-main">
@@ -189,13 +189,13 @@
         <div class="skland-cred-input-wrap">
           <input id="obCredInput" class="skland-cred-input" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴森空岛 cred" />
         </div>
-        <button type="button" class="btn-accent settings-btn" data-ob="save-cred"${g.savingCred ? " disabled" : ""}>${g.savingCred ? "验证中…" : "验证并保存"}</button>
+        <button type="button" class="btn-accent settings-btn" data-ob="save-cred"${g.savingCred ? " disabled" : ""}>${g.savingCred ? "处理中…" : "验证并选角色"}</button>
       </div>
       <ol class="ob-howto">
         <li>用电脑浏览器打开 <b>skland.com</b> 并登录。</li>
         <li>按 <b>F12</b> 打开开发者工具，切到「控制台 / Console」。</li>
         <li>输入 <code>localStorage.getItem('SK_OAUTH_CRED_KEY')</code> 回车，复制引号里的内容。</li>
-        <li>粘贴到上面的输入框，点「验证并保存」。</li>
+        <li>粘贴到上面的输入框，点「验证并选角色」。</li>
       </ol>
     `;
   }
@@ -236,6 +236,7 @@
   // ---------- frame ----------
 
   function canNext() {
+    if (g.step === 2 && g.savingCred) return false;
     if (g.step === 1) {
       if (g.mode === "network") return g.netAck;
       if (g.mode === "screenshot") return g.shotAck;
@@ -288,6 +289,7 @@
   }
 
   async function saveCred() {
+    if (g.savingCred) return;
     const input = el("obCredInput");
     const cred = input ? input.value.trim() : "";
     if (!cred) {
@@ -295,20 +297,27 @@
       if (input) input.focus();
       return;
     }
-    if (g.savingCred) return;
     g.savingCred = true;
-    render();
+    const button = document.querySelector('#onboarding [data-ob="save-cred"]');
+    const next = document.querySelector("#onboarding .ob-next");
+    button.disabled = true;
+    button.textContent = "处理中…";
+    next.disabled = true;
     try {
       const res = await window.SH.store.saveSklandCredentials(cred);
-      if (res && res.ok) {
-        const nick = res.binding && res.binding.nick_name;
-        toast(nick ? `已连接森空岛：${nick}` : "森空岛凭据已验证并保存", "ok");
+      if (res === null) return;
+      if (res.ok) {
+        input.value = "";
+        const { nick_name, channel_name, uid } = res.binding;
+        toast(`同步角色已保存 · ${[nick_name, channel_name, `UID ${uid}`].filter(Boolean).join(" · ")}`, "ok");
       } else {
         toast((res && res.error) || "森空岛凭据验证失败", "err", 5000);
       }
     } finally {
       g.savingCred = false;
-      render();
+      button.disabled = false;
+      button.textContent = "验证并选角色";
+      next.disabled = !canNext();
     }
   }
 
@@ -347,6 +356,7 @@
   }
 
   function onClick(e) {
+    if (g.savingCred) return;
     const modeBtn = e.target.closest("[data-ob-mode]");
     if (modeBtn) {
       g.mode = modeBtn.getAttribute("data-ob-mode");

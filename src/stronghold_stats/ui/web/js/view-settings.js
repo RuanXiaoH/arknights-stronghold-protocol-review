@@ -40,8 +40,8 @@
     if (st && st.uid) {
       metaParts.push(`<span>UID <b class="num">${escapeHtml(st.uid)}</b></span>`);
     }
-    if (st && st.channel_name) {
-      metaParts.push(`<span>区服 <b>${escapeHtml(st.channel_name)}</b></span>`);
+    if (st && (st.channel_name || st.channel_master_id)) {
+      metaParts.push(`<span>区服 <b>${escapeHtml(st.channel_name || st.channel_master_id)}</b></span>`);
     }
     if (st && st.cred_masked) {
       const srcText = st.source === "env" ? "环境变量" : "本地保存";
@@ -61,10 +61,11 @@
         ${
           metaParts.length > 0
             ? `<div class="skland-status-meta">${metaParts.join("")}</div>`
-            : `<div class="skland-status-meta"><span>配置 cred 后可同步总消费、击杀、终局阵容、最终叠层与生涯六维评价</span></div>`
+            : `<div class="skland-status-meta"><span>同步历史战绩与生涯评价，并补齐抓包缺失的对局数据</span></div>`
         }
       </div>
       <div class="skland-status-actions">
+        ${st && st.configured ? `<button type="button" id="setSklandSwitchRole" class="btn-ghost settings-btn"${savingCred || clearingCred ? " disabled" : ""}>切换角色</button>` : ""}
         <button type="button" id="setSklandSyncNow" class="btn-accent settings-btn"${syncDisabled ? " disabled" : ""}>
           ${syncing ? "同步中…" : "立即同步"}
         </button>
@@ -227,7 +228,6 @@
     const s = window.SH.store.state.settings || {};
     const st = window.SH.store.state.sklandStatus || {};
     const hasFileCred = Boolean(st.has_file_cred);
-    const isEnvCred = st.source === "env";
 
     const eyeSvg = credVisible
       ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-6.94"/><path d="M1 1l22 22"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.82 21.82 0 0 1-2.16 3.19"/></svg>'
@@ -325,13 +325,7 @@
         <div class="skland-cred-block">
           <div class="setting-info">
             <div class="setting-title">森空岛凭据（cred）</div>
-            <div class="setting-desc">
-              ${
-                isEnvCred
-                  ? "当前优先使用环境变量 SKLAND_CRED；在此保存的本地凭据会在未设置环境变量时生效"
-                  : "凭据仅保存在本地 data/skland_auth.json，不会上传至第三方服务"
-              }
-            </div>
+            <div class="setting-desc">确认角色后将凭据和所选角色保存在本机。手动和自动同步都使用这个角色。</div>
           </div>
           <div class="skland-cred-row">
             <div class="skland-cred-input-wrap">
@@ -348,7 +342,7 @@
               </button>
             </div>
             <button type="button" id="setSklandSaveCred" class="btn-accent settings-btn"${savingCred ? " disabled" : ""}>
-              ${savingCred ? "验证中…" : "验证并保存"}
+              ${savingCred ? "处理中…" : "验证并选角色"}
             </button>
             <button type="button" id="setSklandClearCred" class="btn-danger-ghost"${!hasFileCred || clearingCred ? " disabled" : ""}>
               ${clearingCred ? "清除中…" : "清除凭据"}
@@ -360,7 +354,7 @@
               <p>
                 在浏览器登录森空岛网页版后打开开发者工具（F12），在控制台执行
                 <code>localStorage.getItem('SK_OAUTH_CRED_KEY')</code>
-                （或在网络请求的请求头中复制 <code>cred</code> 字段值），粘贴到上方输入框并点击「验证并保存」。
+                （或在网络请求的请求头中复制 <code>cred</code> 字段值），粘贴到上方输入框并点击「验证并选角色」。
               </p>
             </details>
           </div>
@@ -464,7 +458,7 @@
     const clearBtn = el("setSklandClearCred");
     const st = window.SH.store.state.sklandStatus || {};
     if (clearBtn) {
-      clearBtn.disabled = !st.has_file_cred || clearingCred;
+      clearBtn.disabled = !st.has_file_cred || clearingCred || savingCred;
     }
   }
 
@@ -492,29 +486,30 @@
     refreshNetStatusOnly();
   }
 
-  async function handleSaveCred() {
+  async function handleSaveCred(useSaved = false) {
+    if (savingCred || clearingCred) return;
     const input = el("setSklandCredInput");
-    const cred = input ? input.value.trim() : "";
-    if (!cred) {
+    const cred = useSaved ? "" : (input ? input.value.trim() : "");
+    if (!useSaved && !cred) {
       toast("请先输入森空岛 cred 凭证", "err");
       if (input) input.focus();
       return;
     }
-    if (savingCred) return;
     savingCred = true;
+    refreshStatusBarOnly();
     const saveBtn = el("setSklandSaveCred");
     if (saveBtn) {
       saveBtn.disabled = true;
-      saveBtn.textContent = "验证中…";
+      saveBtn.textContent = "处理中…";
     }
     try {
       const res = await window.SH.store.saveSklandCredentials(cred);
-      if (res && res.ok) {
-        if (input) input.value = "";
-        const nick = res.binding && res.binding.nick_name ? res.binding.nick_name : "";
-        const uid = res.binding && res.binding.uid ? res.binding.uid : "";
-        toast(nick ? `凭据验证成功：已绑定 ${nick}（UID ${uid}）` : "森空岛凭据已验证并保存", "ok");
-        refreshStatusBarOnly();
+      if (res === null) return;
+      if (res.ok) {
+        if (input && !useSaved) input.value = "";
+        const { nick_name, channel_name, uid } = res.binding;
+        toast(`同步角色已保存 · ${[nick_name, channel_name, `UID ${uid}`].filter(Boolean).join(" · ")}`, "ok");
+        window.SH.store.notify("synced");
       } else {
         toast((res && res.error) || "森空岛凭据验证失败", "err", 5000);
       }
@@ -522,14 +517,16 @@
       savingCred = false;
       if (saveBtn) {
         saveBtn.disabled = false;
-        saveBtn.textContent = "验证并保存";
+        saveBtn.textContent = "验证并选角色";
       }
+      refreshStatusBarOnly();
     }
   }
 
   async function handleClearCred() {
-    if (clearingCred) return;
+    if (clearingCred || savingCred) return;
     clearingCred = true;
+    refreshStatusBarOnly();
     const clearBtn = el("setSklandClearCred");
     if (clearBtn) {
       clearBtn.disabled = true;
@@ -641,6 +638,10 @@
         }
         if (e.target.closest("#setSklandSaveCred")) {
           handleSaveCred();
+          return;
+        }
+        if (e.target.closest("#setSklandSwitchRole")) {
+          handleSaveCred(true);
           return;
         }
         if (e.target.closest("#setSklandClearCred")) {

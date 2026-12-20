@@ -3,8 +3,60 @@
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from stronghold_stats.models import MatchRecord, RoundRecord
 from stronghold_stats.storage import MIN_OPERATOR_PICKS, MatchDatabase
+
+
+@pytest.mark.parametrize("capture_first", [False, True])
+def test_complete_capture_takes_priority_in_detail_list_and_overview(tmp_path, capture_first):
+    db = MatchDatabase(tmp_path / "stats.db", tmp_path / "snapshots")
+    db.init_db()
+    common = dict(match_id="net_123", started_at="2026-12-05 10:00:00", mode="solo")
+    skland = MatchRecord(**common, final_round=2, result="loss", duration_sec=90,
+                         skland_total_gold_spent=55, kill_count=120, skland_synced=True,
+                         final_covenants={"灵巧": 7},
+                         final_squad=[{"char_id": "char_1", "skill_name": "技能", "equips": []}])
+    capture = MatchRecord(**common, final_round=1, result="win", duration_sec=75)
+    shop = dict(difference=0, partial=False, actions=[
+        {"kind": "buy", "delta": 0, "cost": 2}, {"kind": "refresh", "delta": -1},
+        {"kind": "sell", "delta": 3},
+    ])
+    metadata = dict(mode="solo", result="win", final_round=1, duration_sec=75)
+    report = dict(settled=True, match=metadata, rows=[dict(number=1, shop=shop)],
+                  settlement=dict(
+                      lineup=dict(board=[dict(code=8, equipment=[319])]),
+                      bonds={"11": dict(active=True, permanent=10)},
+                  ),
+                  catalog=dict(units={"8": dict(char_id="char_1", name="测试干员")},
+                               products={"319": "坚守盾牌"}, bonds={"11": "精准"}))
+    if capture_first:
+        db.save_network_report(capture, report)
+        db.save_match(skland)
+    else:
+        db.save_match(skland)
+        db.save_network_report(capture, report)
+
+    match = db.get_match(capture.match_id)
+    assert (match.result, match.final_round, match.duration_sec) == ("win", 1, 75)
+    assert (match.total_gold_spent, match.kill_count) == (3, 120)
+    assert match.to_dict()["total_gold_spent"] == 3
+    assert match.skland_total_gold_spent == 55 and match.skland_synced
+    assert match.final_covenants == {"精准": 10}
+    assert match.final_squad[0]["skill_name"] == "技能"
+    assert match.final_squad[0]["equips"] == [{"name": "坚守盾牌"}]
+    assert db.list_matches(result="win")[0]["total_gold_spent"] == 3
+    assert db.list_matches(result="loss") == []
+    assert db.compute_overview_stats()["totals"]["avg_gold_spent"] == 3
+    assert db.get_match(capture.match_id, prefer_capture=False).final_covenants == {"灵巧": 7}
+
+    shop["partial"] = True
+    db.save_network_report(capture, report)
+    assert db.get_match(capture.match_id).total_gold_spent == 55
+    shop.update(partial=False, actions=[])
+    db.save_network_report(capture, report)
+    assert db.get_match(capture.match_id).total_gold_spent == 0
 
 
 def test_db_crud_and_filters(tmp_path: Path):

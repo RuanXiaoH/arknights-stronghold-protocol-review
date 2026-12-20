@@ -461,13 +461,15 @@
     // Per boss round when the capture has it; the last boss round is shown first.
     const rounds = damageByRound(match);
     const current = rounds.find((r) => r.round === pickRound) || rounds[rounds.length - 1] || null;
-    const lastRound = rounds.length ? rounds[rounds.length - 1].round : null;
-    // An earlier boss round shows the lineup it was fought with, not the end-of-game squad.
-    const earlier = current && current.round !== lastRound ? squadFromCapture(match, current.round) : [];
-    const synced = !earlier.length && Array.isArray(match.final_squad) && match.final_squad.length > 0;
-    const squad = earlier.length ? earlier : synced ? match.final_squad : squadFromCapture(match);
-    // An earlier boss round shows the covenants active at that round's battle start.
-    const roundCovs = earlier.length ? covenantsAtRound(match, current.round) : null;
+    const capturedRound = current?.round ?? match.final_round;
+    const battleSquad = squadFromCapture(match, capturedRound);
+    const useBattle = battleSquad.length > 0 && (current || !match.capture_final_squad);
+    const finalSquad = match.final_squad || [];
+    const squad = useBattle ? battleSquad : finalSquad.length ? finalSquad : squadFromCapture(match);
+    const roundCovs = useBattle && current && match.network?.rows
+      .some((r) => r.number === current.round && r.shop?.battle_bonds)
+      ? covenantsAtRound(match, current.round)
+      : null;
     const finalCovs = Object.entries(roundCovs ? roundCovs.stacked : match.final_covenants || {}).sort((a, b) => {
       if (a[0] === match.primary_covenant) return -1;
       if (b[0] === match.primary_covenant) return 1;
@@ -507,7 +509,9 @@
       share != null
         ? `<span class="tag tag-share" title="本方 ${Math.round(current.own).toLocaleString()} / 全队 ${Math.round(teamTotal).toLocaleString()}">本方伤害占全队 <b>${(share * 100).toFixed(1)}%</b></span>`
         : "",
-      !synced && !earlier.length && squad.length ? '<span class="tag">取自最后一回合开战阵容</span>' : "",
+      useBattle ? `<span class="tag">抓包 · R${capturedRound} 开战阵容</span>`
+        : match.capture_final_squad ? '<span class="tag">抓包 · 结算阵容</span>'
+        : !finalSquad.length && squad.length ? '<span class="tag">最近一次开战阵容</span>' : "",
       totalDmg > 0
         ? `<span class="tag ok">${current ? `第 ${current.round} 回合伤害` : "Boss 总伤害"} ${Math.round(totalDmg).toLocaleString()}</span>`
         : "",
@@ -699,7 +703,7 @@
     hero.className = `hero ${match.result === "win" ? "win" : match.result === "loss" ? "loss" : ""}`;
     el("resultText").textContent =
       match.result === "win" ? "通关" : match.result === "loss" ? "失败" : match.network ? "胜负未知" : "记录中";
-    const finalRound = match.network?.rows.at(-1)?.number ?? match.final_round ?? 0;
+    const finalRound = match.final_round || match.network?.rows.at(-1)?.number || 0;
     const watermarkEl = el("heroWatermark");
     if (watermarkEl) {
       watermarkEl.textContent = `R${finalRound}`;
@@ -744,23 +748,23 @@
     sk.textContent = match.skland_synced ? "森空岛已同步" : "森空岛未同步";
 
     let stats = [];
+    const goldSpent = match.total_gold_spent ?? match.skland_total_gold_spent;
     if (hasRounds) {
       const startGoldSum = rounds.reduce(
         (acc, r) => acc + Number(r.starting_gold || r.gold_base_earned || 0),
         0
       );
-      const hasSklandSpend = match.skland_total_gold_spent != null;
       const relCover = computeRelativeCover(match);
       const relCoverTip =
         `<div class="tip-head"><b>相对兜怪</b></div>` +
         `<div class="tip-body">此数据统计为联防兜怪数量与 Boss 回合击杀数量之和。<br>计算方式：总击杀数 − (1~13 回合总出怪数 − 1~13 回合总漏怪数)</div>`;
 
       stats = [
-        hasSklandSpend
+        goldSpent != null
           ? {
               label: "整局消费",
               color: COLORS.gold,
-              value: `${match.skland_total_gold_spent}<small>G</small>`,
+              value: `${goldSpent}<small>G</small>`,
             }
           : {
               label: "起始资金",
@@ -805,10 +809,10 @@
           label: "整局消费",
           color: COLORS.gold,
           value:
-            match.skland_total_gold_spent != null
-              ? `${match.skland_total_gold_spent}<small>G</small>`
+            goldSpent != null
+              ? `${goldSpent}<small>G</small>`
               : "—",
-          dim: match.skland_total_gold_spent == null,
+          dim: goldSpent == null,
         },
         {
           label: "总击杀",
@@ -847,11 +851,11 @@
         const total = fights[n] && Number(fights[n].total);
         return total > 0 ? shortNumber(total) : null;
       };
-      const spent = match.skland_total_gold_spent ?? summary.spent;
       stats = [
         metric("漏怪", leaks, COLORS.leak),
         ...(match.mode === "coop" ? [metric("兜怪", assists, COLORS.cover)] : []),
-        metric("整局消费 · G", spent, COLORS.gold),
+        metric(goldSpent == null && summary.spent != null ? "已记录消费 · G" : "整局消费 · G",
+          goldSpent ?? summary.spent, COLORS.gold),
         metric("最终商店等级", match.network.rows.at(-1)?.shop?.tier, COLORS.tier),
         metric("R14 Boss 伤害", bossDamage(14), COLORS.accent),
         metric("R15 Boss 伤害", bossDamage(15), COLORS.accent),

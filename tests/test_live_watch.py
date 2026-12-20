@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import importlib.util
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
 
 from stronghold_stats.models import MatchRecord, RoundRecord
+from stronghold_stats.skland import SklandClient
+from stronghold_stats.storage import MatchDatabase
+from stronghold_stats.ui import StatsApi
+from stronghold_stats.ui.background import BackgroundRecorder
 from stronghold_stats.vision import FrameObservation, FrameParser, GamePhase
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +28,85 @@ def _load_live_watch_module():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def test_selected_skland_role_is_used_for_manual_and_after_match_sync(tmp_path, monkeypatch):
+    mod = _load_live_watch_module()
+    monkeypatch.delenv("SKLAND_CRED", raising=False)
+    official = {"uid": "1001", "nickName": "官服博士", "channelName": "官服", "channelMasterId": "1"}
+    bilibili = {"uid": "2002", "nickName": "B 服博士", "channelName": "B 服", "channelMasterId": "2"}
+    bindings = [official, bilibili]
+    history_roles = []
+    career_uids = []
+
+    def request(self, _method, path, **kwargs):
+        if path.endswith("/binding"):
+            return {"list": [{"appCode": "arknights", "defaultUid": official["uid"], "bindingList": bindings}]}
+        if path.endswith("/resource"):
+            return {"versionInfo": {"seasonId": "act3autochess", "versionId": "v1"}}
+        if path.endswith("/history-log"):
+            history_roles.append(kwargs["extra_headers"]["sk-game-role"])
+            return {"records": []}
+        if path.endswith("/garrison/info"):
+            uid = kwargs["params"]["uid"]
+            career_uids.append(uid)
+            role = official if uid == official["uid"] else bilibili
+            return {"gameUserInfo": {"name": role["nickName"]}, "career": {"totalSingleBattleCnt": 1}}
+        pytest.fail(f"Unexpected request: {path}")
+
+    monkeypatch.setattr(SklandClient, "_request_json", request)
+    db = MatchDatabase(tmp_path / "stats.db", tmp_path / "snapshots")
+    db.init_db()
+    api = StatsApi(db)
+    local_match = MatchRecord(match_id="local", started_at="2026-12-07 15:00:00")
+    cred = "synthetic-test-cred"
+
+    listed = api.list_skland_roles(cred)
+    assert [(r["nick_name"], r["channel_name"], r["uid"]) for r in listed["roles"]] == [
+        ("官服博士", "官服", "1001"), ("B 服博士", "B 服", "2002"),
+    ]
+    assert not api.auth_file.exists()
+    assert not api.save_skland_credentials(cred)["ok"]
+    assert not api.save_skland_credentials(cred, "2002", "1")["ok"]
+    assert not api.auth_file.exists()
+
+    assert api.save_skland_credentials(cred, "2002", "2")["ok"]
+    assert api.sync_skland()["career"]["player_name"] == "B 服博士"
+    assert api.list_skland_roles()["ok"]
+
+    def switch_during_settlement(_wait):
+        assert api.save_skland_credentials("", "1001", "1")["ok"]
+        assert api.get_career() is None
+
+    monkeypatch.setattr(mod, "time", SimpleNamespace(sleep=switch_during_settlement))
+    mod._sync_after_match(local_match, db, auth_file=api.auth_file, cache_file=api.cache_file, wait_sec=1)
+    assert api.get_career()["player_name"] == "官服博士"
+    assert history_roles == ["2_2002_0", "1_1001_0"]
+    assert career_uids == ["2002", "1001"]
+
+    assert api.save_skland_credentials("", "2002", "2")["ok"]
+    api.update_settings({"skland_sync_wait_sec": 0})
+    completed = threading.Event()
+    sync_skland = api.sync_skland
+    auto_result = {}
+
+    def sync_in_background():
+        try:
+            auto_result.update(sync_skland())
+            return auto_result
+        finally:
+            completed.set()
+
+    monkeypatch.setattr(api, "sync_skland", sync_in_background)
+    BackgroundRecorder(api)._sync_skland_later()
+    assert completed.wait(5)
+    assert auto_result["ok"]
+    assert history_roles == ["2_2002_0", "1_1001_0", "2_2002_0"]
+    assert career_uids == ["2002", "1001", "2002"]
+
+    bindings.remove(bilibili)
+    assert not sync_skland()["ok"]
+    assert history_roles == ["2_2002_0", "1_1001_0", "2_2002_0"]
 
 
 def test_kill_audit_collector_summary_and_joint_defense():

@@ -446,6 +446,7 @@ def parse_skland_career(
     catalog: GarrisonResourceCatalog,
     *,
     season_id: str = "",
+    role: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """Parse Skland `garrison/info` career + gameUserInfo into a clean overview dict."""
     career = career_payload.get("career") if isinstance(career_payload.get("career"), dict) else {}
@@ -521,7 +522,7 @@ def parse_skland_career(
         "title_type_cnt": dict(career.get("titleTypeCnt") or {}),
         "normal_titles": list(career.get("normalTitles") or []),
         "special_titles": list(career.get("specialTitles") or []),
-        "raw": career,
+        "raw": {**career, "_skland_role": list(role)} if role else career,
     }
 
 
@@ -581,7 +582,7 @@ def find_matching_local_match(
         strat_penalty = 0 if _strategy_matches(str(item.get("strategy") or ""), skland_match) else 1
         score = (mode_penalty, strat_penalty, min_diff)
         if best_score is None or score < best_score:
-            loaded = db.get_match(mid)
+            loaded = db.get_match(mid, prefer_capture=False)
             if loaded is not None:
                 best_score = score
                 best_match = loaded

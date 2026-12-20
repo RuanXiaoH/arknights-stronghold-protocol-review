@@ -11,6 +11,7 @@ from .client import (
     SklandError,
     generate_sign,
     load_credentials,
+    load_sync_credentials,
     save_credentials,
 )
 from .mapper import (
@@ -42,6 +43,7 @@ __all__ = [
     "find_matching_local_match",
     "generate_sign",
     "load_credentials",
+    "load_sync_credentials",
     "merge_skland_into_local_match",
     "apply_elite_equips",
     "parse_skland_career",

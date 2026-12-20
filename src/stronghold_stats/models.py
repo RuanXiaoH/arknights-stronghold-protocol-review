@@ -157,6 +157,15 @@ class MatchRecord:
     damage_stats: list[dict[str, Any]] = field(default_factory=list)
     is_demo: bool = False
     rounds: list[RoundRecord] = field(default_factory=list)
+    capture_gold_spent: int | None = None
+    capture_final_squad: bool = False
+    capture_final_covenants: bool = False
+
+    @property
+    def total_gold_spent(self) -> int | None:
+        if self.capture_gold_spent is not None:
+            return self.capture_gold_spent
+        return self.skland_total_gold_spent
 
     def compute_summary(self) -> dict[str, Any]:
         ordered = sorted(self.rounds, key=lambda r: r.round_num)
@@ -248,6 +257,10 @@ class MatchRecord:
             "boss_name": self.boss_name,
             "secret_boss_name": self.secret_boss_name,
             "skland_total_gold_spent": self.skland_total_gold_spent,
+            "total_gold_spent": self.total_gold_spent,
+            "capture_gold_spent": self.capture_gold_spent,
+            "capture_final_squad": self.capture_final_squad,
+            "capture_final_covenants": self.capture_final_covenants,
             "kill_count": self.kill_count,
             "normal_enemy_total": self.normal_enemy_total,
             "result": self.result,

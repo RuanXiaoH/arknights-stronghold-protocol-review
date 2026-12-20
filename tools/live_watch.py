@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -44,7 +43,7 @@ from stronghold_stats.skland import (
     GarrisonResourceCatalog,
     SklandClient,
     SklandError,
-    load_credentials,
+    load_sync_credentials,
     parse_skland_career,
     sync_records_to_db,
 )
@@ -286,15 +285,15 @@ def _sync_after_match(
     wait_sec: int,
     season_id: str = "",
 ) -> MatchRecord:
-    saved = load_credentials(auth_file)
-    cred = (os.environ.get("SKLAND_CRED") or saved.get("cred") or "").strip()
+    if wait_sec > 0 and load_sync_credentials(auth_file).get("cred"):
+        print(f"[森空岛] 等待 {wait_sec} 秒让服务器落盘本局战绩...")
+        time.sleep(wait_sec)
+
+    saved = load_sync_credentials(auth_file)
+    cred = str(saved.get("cred") or "").strip()
     if not cred:
         print(f"[森空岛] 未找到本地凭据 ({auth_file})，跳过自动同步。")
         return local_match
-
-    if wait_sec > 0:
-        print(f"[森空岛] 等待 {wait_sec} 秒让服务器落盘本局战绩...")
-        time.sleep(wait_sec)
 
     try:
         client = SklandClient(
@@ -303,7 +302,7 @@ def _sync_after_match(
             channel_master_id=str(saved.get("channel_master_id") or "1"),
             device_id=str(saved.get("device_id") or ""),
         )
-        client.ensure_uid()
+        binding = client.get_arknights_binding()
         target_season = str(season_id or "").strip()
         resource_data = client.get_garrison_resource(season_id=target_season)
         catalog = GarrisonResourceCatalog.from_api_data(resource_data)
@@ -321,7 +320,10 @@ def _sync_after_match(
         try:
             career_data = client.get_garrison_career(season_id=target_season)
             if isinstance(career_data, dict) and career_data.get("career"):
-                db.save_career(parse_skland_career(career_data, catalog, season_id=target_season))
+                db.save_career(parse_skland_career(
+                    career_data, catalog, season_id=target_season,
+                    role=(binding["uid"], binding["channel_master_id"]),
+                ))
         except SklandError as exc:
             print(f"[森空岛] 生涯同步跳过: {exc}")
 

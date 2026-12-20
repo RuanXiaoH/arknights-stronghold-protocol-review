@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from .framing import Frame
 from .catalog_data import BOUNTIES
-from .ledger import Ledger, SHOP_MESSAGES
+from .ledger import Ledger, SHOP_MESSAGES, lineup
 from .messages import (
     FULL_STATE,
     HELP_FINISH,
@@ -112,6 +112,7 @@ class MatchSummary:
     eliminated_round: dict[int, int] = field(default_factory=dict)
     defeated_boss_rounds: list[int] = field(default_factory=list)
     settled: bool = False
+    settlement: dict | None = None
     decode_errors: Counter = field(default_factory=Counter)
     frames_ok: int = 0  # battle frames that decoded cleanly
     started_at: float = 0.0
@@ -413,6 +414,10 @@ class MatchBuilder:
             rnd.seat(uid)
         if scene.phase == "settle":
             s.settled = True
+            for snap in scene.preparations:
+                if snap["seat"] == s.self_uid and snap["number"] == scene.round:
+                    s.settlement = dict(lineup=lineup(snap), bonds=snap["bonds"])
+                    break
         s.defeated_boss_rounds = sorted(set(s.defeated_boss_rounds) | set(scene.defeated_boss_rounds))
         self._runtime(scene.players)
 

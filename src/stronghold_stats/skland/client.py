@@ -7,6 +7,8 @@ import gzip
 import hashlib
 import hmac
 import json
+import os
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -91,6 +93,15 @@ def load_credentials(path: Path) -> dict[str, Any]:
         return {}
 
 
+def load_sync_credentials(path: Path) -> dict[str, Any]:
+    """Keep a saved credential and its selected role together; use the environment as a fallback."""
+    saved = load_credentials(path)
+    if str(saved.get("cred") or "").strip():
+        return {**saved, "source": "file"}
+    cred = (os.environ.get("SKLAND_CRED") or "").strip()
+    return {"cred": cred, "source": "env" if cred else "none"}
+
+
 def save_credentials(
     path: Path,
     *,
@@ -112,7 +123,15 @@ def save_credentials(
         "channel_master_id": str(channel_master_id or "1").strip(),
         "device_id": str(device_id or "").strip(),
     }
-    p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=p.parent, mode="w", encoding="utf-8", delete=False) as temp:
+            temp_path = Path(temp.name)
+            json.dump(payload, temp, ensure_ascii=False, indent=2)
+        temp_path.replace(p)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
 
 
 def _maybe_gunzip(raw: bytes, content_encoding: str = "") -> bytes:
@@ -322,7 +341,7 @@ class SklandClient:
         return data if isinstance(data, dict) else {"value": data}
 
     def get_arknights_binding(self) -> dict[str, Any]:
-        """Fetch bound Arknights role UID, nickname, and channel via player/binding."""
+        """List bound roles and resolve the saved role or the account's default."""
         data = self._request_json("GET", "/api/v1/game/player/binding")
         app_list = data.get("list") or []
         ak_entry: dict[str, Any] | None = None
@@ -334,28 +353,35 @@ class SklandClient:
             raise SklandApiError("当前森空岛账号未绑定《明日方舟》角色")
 
         binding_list = ak_entry.get("bindingList") or []
-        default_uid = str(ak_entry.get("defaultUid") or "").strip()
-        selected: dict[str, Any] = {}
-        if binding_list:
-            selected = next(
-                (b for b in binding_list if str(b.get("uid") or "") == default_uid),
-                binding_list[0],
-            )
-        uid = default_uid or str(selected.get("uid") or "").strip()
-        channel_master_id = str(selected.get("channelMasterId") or "1").strip() or "1"
-        if not uid:
-            raise SklandApiError("未能从森空岛绑定信息中解析到明日方舟 UID")
+        roles: dict[tuple[str, str], dict[str, str]] = {}
+        for binding in binding_list:
+            if not isinstance(binding, dict):
+                continue
+            uid = str(binding.get("uid") or "").strip()
+            channel_id = str(binding.get("channelMasterId") or "").strip()
+            if uid and channel_id:
+                roles[uid, channel_id] = {
+                    "uid": uid,
+                    "nick_name": str(binding.get("nickName") or "").strip(),
+                    "channel_name": str(binding.get("channelName") or "").strip(),
+                    "channel_master_id": channel_id,
+                }
+        if not roles:
+            raise SklandApiError("森空岛没有返回可同步的明日方舟角色，请检查角色绑定")
 
-        if not self.uid:
-            self.uid = uid
-            self.channel_master_id = channel_master_id
-        return {
-            "uid": uid,
-            "nick_name": str(selected.get("nickName") or ""),
-            "channel_name": str(selected.get("channelName") or ""),
-            "channel_master_id": channel_master_id,
-            "binding_list": binding_list,
-        }
+        if self.uid:
+            selected = roles.get((self.uid, self.channel_master_id))
+            if selected is None:
+                raise SklandApiError("当前同步角色已不在森空岛的绑定列表中，请在设置中重新选择")
+        else:
+            default_uid = str(ak_entry.get("defaultUid") or "").strip()
+            selected = next(
+                (role for role in roles.values() if role["uid"] == default_uid),
+                next(iter(roles.values())),
+            )
+            self.uid = selected["uid"]
+            self.channel_master_id = selected["channel_master_id"]
+        return {**selected, "roles": list(roles.values()), "binding_list": binding_list}
 
     def ensure_uid(self) -> str:
         if not self.uid:

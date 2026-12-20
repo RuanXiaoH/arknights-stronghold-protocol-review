@@ -139,6 +139,13 @@ def import_capture(db, path: Path, problems: list[str] | None = None):
             result={"cleared": "win", "eliminated": "loss"}.get(battle.result, "unknown"),
             damage_stats=damage_stats(battle),
         )
+        report["match"] = dict(
+            mode=match.mode, started_at=match.started_at, ended_at=match.ended_at,
+            duration_sec=match.duration_sec, final_round=match.final_round,
+            result=match.result, player_ended_round=battle.eliminated_round.get(uid),
+        )
+        if battle.settlement is not None and uid not in battle.left_round:
+            report["settlement"] = battle.settlement
         db.save_network_report(match, report)
         ids.append(match_id)
     return ids

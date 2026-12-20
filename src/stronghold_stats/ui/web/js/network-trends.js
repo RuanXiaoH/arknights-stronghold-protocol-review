@@ -206,7 +206,9 @@
           const values = params.filter(p => p.seriesType !== "bar" || !growth || (r && !r.boss));
           return chartTooltipHtml(ticks[i] + (r?.boss ? " · Boss" : ""),
             values.map(p => ({name:escapeHtml(p.seriesName), color:p.color, value:p.value ?? "—"})),
-            !r ? (values.some(p => p.value != null) ? "森空岛最终结算" : "未记录结算层数") : extra?.(r,i) || "");
+            !r ? (values.some(p => p.value != null)
+              ? (match.capture_final_covenants ? "抓包最终结算" : "森空岛最终结算")
+              : "未记录结算层数") : extra?.(r,i) || "");
         }}),
         xAxis:{type:"category",data:ticks,axisTick:{show:false},axisLine:{lineStyle:{color:c.lineStrong}},
           axisLabel:{fontFamily:FONTS.num,color:c.muted,fontSize:11,hideOverlap:true}},
@@ -226,7 +228,7 @@
     }
 
     const names = match.network.catalog?.bonds ?? {11:"精准",13:"灵巧",16:"远见"};
-    const final = match.skland_synced ? match.final_covenants || {} : {};
+    const final = match.skland_synced || match.capture_final_covenants ? match.final_covenants || {} : {};
     const ids = new Set(rows.flatMap(r => Object.keys(r.shop?.battle_bonds || {})));
     for (const id of Object.keys(names)) if (final[names[id]] != null) ids.add(id);
     const bonds = [...ids].map(id => {

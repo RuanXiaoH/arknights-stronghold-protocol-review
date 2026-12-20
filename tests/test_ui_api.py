@@ -301,7 +301,7 @@ def test_stats_api_skland_status_and_sync_mocked(tmp_path: Path, monkeypatch: py
             self.cred = cred
 
         def get_arknights_binding(self) -> dict[str, Any]:
-            return {"uid": "100000001", "nick_name": "测试博士#1", "channel_name": "官服"}
+            return {"uid": "100000001", "nick_name": "测试博士#1", "channel_name": "官服", "channel_master_id": "1"}
 
         def get_garrison_resource(self, season_id: str = "") -> dict[str, Any]:
             return {
@@ -445,12 +445,13 @@ def test_stats_api_settings_and_credentials(tmp_path: Path, monkeypatch: pytest.
             self.cred = cred
 
         def get_arknights_binding(self) -> dict[str, Any]:
-            return {
+            role = {
                 "uid": "100000001",
                 "nick_name": "设置博士#999",
                 "channel_name": "官服",
                 "channel_master_id": "1",
             }
+            return {**role, "roles": [role]}
 
     monkeypatch.setattr(ui_app, "SklandClient", _BindingClient)
     save_res = api.save_skland_credentials("abcdefgh12345678")

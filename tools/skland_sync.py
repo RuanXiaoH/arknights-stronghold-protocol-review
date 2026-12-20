@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -30,7 +29,7 @@ from stronghold_stats.skland import (
     GarrisonResourceCatalog,
     SklandClient,
     SklandError,
-    load_credentials,
+    load_sync_credentials,
     apply_elite_equips,
     parse_skland_career,
     parse_skland_record,
@@ -153,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     history_data: dict[str, Any]
     career_data: dict[str, Any] = {}
     selected_season = args.season.strip()
+    role = None
 
     if args.import_json:
         if not args.import_json.is_file():
@@ -167,8 +167,8 @@ def main(argv: list[str] | None = None) -> int:
         if not selected_season:
             selected_season = catalog.default_season_id
     else:
-        saved = load_credentials(args.auth_file)
-        cred = (args.cred or os.environ.get("SKLAND_CRED") or saved.get("cred") or "").strip()
+        saved = load_sync_credentials(args.auth_file)
+        cred = (args.cred or saved.get("cred") or "").strip()
         if not cred:
             print(
                 "错误：未提供森空岛 cred 凭证。\n"
@@ -176,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
 
+        if cred != saved.get("cred"):
+            saved = {}
         try:
             client = SklandClient(
                 cred,
@@ -184,9 +186,10 @@ def main(argv: list[str] | None = None) -> int:
                 device_id=str(saved.get("device_id") or ""),
             )
             binding = client.get_arknights_binding()
+            role = (binding["uid"], binding["channel_master_id"])
             print(
                 f"已连接森空岛角色: {binding.get('nick_name') or '博士'} "
-                f"(UID: {binding['uid']}, {binding.get('channel_name') or '官服'})"
+                f"(UID: {binding['uid']}, {binding.get('channel_name') or binding['channel_master_id']})"
             )
             if args.save_cred:
                 save_credentials(
@@ -196,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
                     nick_name=binding.get("nick_name", ""),
                     channel_name=binding.get("channel_name", ""),
                     channel_master_id=binding.get("channel_master_id", "1"),
+                    device_id=str(saved.get("device_id") or ""),
                 )
                 print(f"已本地保存凭据到: {args.auth_file}")
 
@@ -232,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     records = [r for r in (raw_records or []) if isinstance(r, dict)]
     apply_elite_equips(records, career_data)
     career_summary = (
-        parse_skland_career(career_data, catalog, season_id=selected_season)
+        parse_skland_career(career_data, catalog, season_id=selected_season, role=role)
         if isinstance(career_data, dict) and career_data.get("career")
         else None
     )

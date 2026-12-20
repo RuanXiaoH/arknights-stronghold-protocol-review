@@ -262,6 +262,53 @@
   flex: none;
 }
 
+.skland-role-dialog {
+  width: min(430px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 20px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+}
+
+.skland-role-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.skland-role-dialog h2 {
+  margin: 0 0 12px;
+  font-size: 17px;
+}
+
+.skland-role-list {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.skland-role-option {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.skland-role-option:hover,
+.skland-role-option:focus-visible {
+  border-color: var(--accent);
+}
+
+.skland-role-option span {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
 /* Skland credential input block */
 .skland-cred-block {
   padding: 15px 18px;

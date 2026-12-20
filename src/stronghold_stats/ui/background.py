@@ -253,8 +253,8 @@ class BackgroundRecorder:
             "--continuous", "--no-popup",
             "--db", str(self.api.db.db_path),
             "--snapshots", str(self.api.db.snapshots_dir),
-            "--auth-file", str(data / "skland_auth.json"),
-            "--cache-file", str(data / "skland_resource_cache.json"),
+            "--auth-file", str(self.api.auth_file),
+            "--cache-file", str(self.api.cache_file),
         ]
         if getattr(sys, "frozen", False):  # release exe runs the watcher itself
             cmd = [sys.executable, "--watch", *watch_args]

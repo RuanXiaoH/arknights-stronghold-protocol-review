@@ -235,7 +235,8 @@
     }
     const fallback = Array.isArray(data.recent_trend) ? data.recent_trend : [];
     return fallback.filter(
-      (m) => m && m.skland_synced && m.final_covenants && Object.keys(m.final_covenants).length > 0
+      (m) => m && (m.skland_synced || m.capture_final_covenants)
+        && m.final_covenants && Object.keys(m.final_covenants).length > 0
     );
   }
 

@@ -238,13 +238,58 @@
     return state.settings;
   }
 
-  async function saveSklandCredentials(cred) {
+  function chooseSklandRole(roles, current) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "skland-role-dialog card";
+    dialog.setAttribute("aria-labelledby", "sklandRoleTitle");
+    dialog.innerHTML = `
+      <form method="dialog">
+        <h2 id="sklandRoleTitle">选择同步角色</h2>
+        <div class="skland-role-list">
+          ${roles.map((role, index) => {
+            const selected = current && role.uid === current.uid && role.channel_master_id === current.channel_master_id;
+            const channel = role.channel_name || `区服 ${role.channel_master_id}`;
+            return `<button type="submit" class="skland-role-option" value="${index}">
+              <b>${escapeHtml(role.nick_name || "博士")}</b>
+              <span>${escapeHtml(channel)} · UID ${escapeHtml(role.uid)}${selected ? " · 当前同步" : ""}</span>
+            </button>`;
+          }).join("")}
+        </div>
+        <button type="submit" class="btn-ghost settings-btn" value="cancel" autofocus>取消</button>
+      </form>`;
+    return new Promise((resolve) => {
+      const finish = (role) => {
+        dialog.close();
+        dialog.remove();
+        resolve(role);
+      };
+      dialog.querySelector("form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const value = event.submitter.value;
+        finish(value === "cancel" ? null : roles[Number(value)]);
+      });
+      dialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        finish(null);
+      });
+      document.body.appendChild(dialog);
+      dialog.showModal();
+    });
+  }
+
+  async function saveSklandCredentials(cred = "") {
     const api = getApi();
-    if (!api || !api.save_skland_credentials) {
+    if (!api || !api.list_skland_roles || !api.save_skland_credentials) {
       return { ok: false, error: "当前环境不支持保存凭据" };
     }
     try {
-      const res = await api.save_skland_credentials(String(cred || "").trim());
+      const clean = String(cred || "").trim();
+      const listed = await api.list_skland_roles(clean);
+      if (!listed || !listed.ok) return listed || { ok: false, error: "读取角色失败" };
+      if (!listed.roles.length) return { ok: false, error: "森空岛没有可同步的明日方舟角色" };
+      const role = await chooseSklandRole(listed.roles, clean ? null : state.sklandStatus);
+      if (!role) return null;
+      const res = await api.save_skland_credentials(clean, role.uid, role.channel_master_id);
       if (res && res.ok) {
         if (res.status) {
           state.sklandStatus = res.status;

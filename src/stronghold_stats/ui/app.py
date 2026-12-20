@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -18,7 +17,7 @@ from stronghold_stats.skland import (
     GarrisonResourceCatalog,
     SklandClient,
     SklandError,
-    load_credentials,
+    load_sync_credentials,
     apply_elite_equips,
     parse_skland_career,
     save_credentials,
@@ -90,6 +89,15 @@ class StatsApi:
         career = self.db.get_career(season_id=str(season_id or "").strip())
         if career is None:
             return None
+        saved = load_sync_credentials(self.auth_file)
+        if saved.get("uid"):
+            cached_role = (career.get("raw") or {}).get("_skland_role")
+            active_role = [str(saved["uid"]), str(saved.get("channel_master_id") or "1")]
+            if cached_role and cached_role != active_role:
+                return None
+            if not cached_role and saved.get("nick_name") and career.get("player_name"):
+                if saved["nick_name"] != career["player_name"]:
+                    return None
         return {k: v for k, v in career.items() if k != "raw"}
 
     def get_overview_stats(
@@ -189,45 +197,65 @@ class StatsApi:
         return {"ok": True}
 
     def get_skland_status(self) -> dict[str, Any]:
-        saved = load_credentials(self.auth_file)
-        env_cred = (os.environ.get("SKLAND_CRED") or "").strip()
-        file_cred = str(saved.get("cred") or "").strip()
-        active_cred = env_cred or file_cred
-        source = "env" if env_cred else ("file" if file_cred else "none")
-        career = self.db.get_career()
+        saved = load_sync_credentials(self.auth_file)
+        active_cred = str(saved.get("cred") or "").strip()
+        source = saved["source"]
+        career = self.get_career()
         return {
             "configured": bool(active_cred),
             "source": source,
-            "has_file_cred": bool(file_cred),
+            "has_file_cred": source == "file",
             "cred_masked": _mask_cred(active_cred),
             "uid": str(saved.get("uid") or ""),
             "nick_name": str(saved.get("nick_name") or (career.get("player_name") if career else "") or ""),
             "channel_name": str(saved.get("channel_name") or ""),
+            "channel_master_id": str(saved.get("channel_master_id") or "1") if saved.get("uid") else "",
             "career_updated_at": str(career.get("updated_at") or "") if career else "",
         }
 
-    def save_skland_credentials(self, cred: str) -> dict[str, Any]:
+    def _skland_credentials(self, cred: str = "") -> dict[str, Any]:
         clean = str(cred or "").strip()
-        if not clean:
-            return {"ok": False, "error": "请输入有效的森空岛 cred 凭证"}
+        saved = load_sync_credentials(self.auth_file)
+        return {"cred": clean} if clean and clean != saved.get("cred") else saved
+
+    def list_skland_roles(self, cred: str = "") -> dict[str, Any]:
+        saved = self._skland_credentials(cred)
+        if not saved.get("cred"):
+            return {"ok": False, "error": "请先输入森空岛 cred 凭证"}
         try:
-            client = SklandClient(clean)
+            client = SklandClient(saved["cred"], device_id=str(saved.get("device_id") or ""))
+            return {"ok": True, "roles": client.get_arknights_binding()["roles"]}
+        except (SklandError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def save_skland_credentials(
+        self, cred: str, uid: str = "", channel_master_id: str = "",
+    ) -> dict[str, Any]:
+        saved = self._skland_credentials(cred)
+        if not saved.get("cred"):
+            return {"ok": False, "error": "请先输入森空岛 cred 凭证"}
+        uid = str(uid or "").strip()
+        channel_master_id = str(channel_master_id or "").strip()
+        if bool(uid) != bool(channel_master_id):
+            return {"ok": False, "error": "请选择要同步的明日方舟角色"}
+        try:
+            device_id = str(saved.get("device_id") or "")
+            client = SklandClient(
+                saved["cred"], uid=uid, channel_master_id=channel_master_id or "1", device_id=device_id,
+            )
             binding = client.get_arknights_binding()
+            if not uid and len(binding["roles"]) != 1:
+                return {"ok": False, "error": "请选择要同步的明日方舟角色"}
+            role = {key: binding[key] for key in ("uid", "nick_name", "channel_name", "channel_master_id")}
             save_credentials(
                 self.auth_file,
-                cred=clean,
-                uid=str(binding.get("uid") or ""),
-                nick_name=str(binding.get("nick_name") or ""),
-                channel_name=str(binding.get("channel_name") or ""),
-                channel_master_id=str(binding.get("channel_master_id") or "1"),
+                cred=saved["cred"],
+                device_id=device_id,
+                **role,
             )
             return {
                 "ok": True,
-                "binding": {
-                    "uid": str(binding.get("uid") or ""),
-                    "nick_name": str(binding.get("nick_name") or ""),
-                    "channel_name": str(binding.get("channel_name") or ""),
-                },
+                "binding": role,
                 "status": self.get_skland_status(),
             }
         except (SklandError, OSError) as exc:
@@ -242,8 +270,8 @@ class StatsApi:
             return {"ok": False, "error": str(exc)}
 
     def sync_skland(self, season_id: str = "") -> dict[str, Any]:
-        saved = load_credentials(self.auth_file)
-        cred = (os.environ.get("SKLAND_CRED") or saved.get("cred") or "").strip()
+        saved = load_sync_credentials(self.auth_file)
+        cred = str(saved.get("cred") or "").strip()
         if not cred:
             return {
                 "ok": False,
@@ -258,7 +286,7 @@ class StatsApi:
                 channel_master_id=str(saved.get("channel_master_id") or "1"),
                 device_id=str(saved.get("device_id") or ""),
             )
-            client.get_arknights_binding()
+            binding = client.get_arknights_binding()
             resource_data = client.get_garrison_resource(season_id=target_season)
             catalog = GarrisonResourceCatalog.from_api_data(resource_data)
             catalog.save_cache(self.cache_file)
@@ -274,7 +302,8 @@ class StatsApi:
                 career_data = client.get_garrison_career(season_id=target_season)
                 if isinstance(career_data, dict) and career_data.get("career"):
                     career_summary = parse_skland_career(
-                        career_data, catalog, season_id=target_season
+                        career_data, catalog, season_id=target_season,
+                        role=(binding["uid"], binding["channel_master_id"]),
                     )
                     self.db.save_career(career_summary)
                     career_updated = True

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from stronghold_stats.models import NON_STACKING_COVENANTS, MatchRecord, RoundRecord
+from stronghold_stats.storage.capture_fields import apply_capture_fields
 from stronghold_stats.storage.capture_overview import capture_overview, operator_grab_rates
 
 MIN_OPERATOR_PICKS = 3
@@ -450,7 +451,7 @@ class MatchDatabase:
             )
 
     def _row_to_match(
-        self, row: sqlite3.Row, round_rows: list[sqlite3.Row]
+        self, row: sqlite3.Row, round_rows: list[sqlite3.Row], *, prefer_capture: bool = True
     ) -> MatchRecord:
         rounds = [
             RoundRecord(
@@ -479,7 +480,7 @@ class MatchDatabase:
             for r in round_rows
         ]
         row_keys = set(row.keys())
-        return MatchRecord(
+        match = MatchRecord(
             match_id=row["match_id"],
             started_at=row["started_at"],
             ended_at=row["ended_at"],
@@ -522,6 +523,15 @@ class MatchDatabase:
             is_demo=bool(row["is_demo"]),
             rounds=rounds,
         )
+        raw_report = row["network_report"] if prefer_capture and "network_report" in row_keys else None
+        if raw_report:
+            try:
+                report = json.loads(raw_report)
+            except ValueError:
+                report = None
+            if isinstance(report, dict):
+                apply_capture_fields(match, report)
+        return match
 
     def save_career(self, career: dict[str, Any]) -> None:
         """Upsert a Skland season career overview snapshot."""
@@ -629,7 +639,7 @@ class MatchDatabase:
             "raw": json.loads(row["raw_json"] or "{}"),
         }
 
-    def get_match(self, match_id: str) -> MatchRecord | None:
+    def get_match(self, match_id: str, *, prefer_capture: bool = True) -> MatchRecord | None:
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM matches WHERE match_id = ?", (match_id,)
@@ -640,7 +650,7 @@ class MatchDatabase:
                 "SELECT * FROM rounds WHERE match_id = ? ORDER BY round_num ASC",
                 (match_id,),
             ).fetchall()
-            return self._row_to_match(row, round_rows)
+            return self._row_to_match(row, round_rows, prefer_capture=prefer_capture)
 
     def _load_matches_bulk(
         self,
@@ -660,15 +670,9 @@ class MatchDatabase:
             clauses.append("(strategy LIKE ? OR strategy_initiator LIKE ?)")
             like_val = f"%{strategy}%"
             params.extend([like_val, like_val])
-        if mode in ("coop", "solo"):
-            clauses.append("mode = ?")
-            params.append(mode)
         if difficulty:
             clauses.append("difficulty = ?")
             params.append(difficulty)
-        if result in ("win", "loss", "unknown"):
-            clauses.append("result = ?")
-            params.append(result)
 
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._connect() as conn:
@@ -689,10 +693,16 @@ class MatchDatabase:
         for rrow in round_rows:
             rounds_by_match.setdefault(rrow["match_id"], []).append(rrow)
 
-        return [
+        matches = [
             self._row_to_match(mrow, rounds_by_match.get(mrow["match_id"], []))
             for mrow in match_rows
         ]
+        return sorted(
+            (m for m in matches
+             if (mode not in ("coop", "solo") or m.mode == mode)
+             and (result not in ("win", "loss", "unknown") or m.result == result)),
+            key=lambda m: m.started_at, reverse=True,
+        )
 
     def list_matches(
         self,
@@ -732,6 +742,7 @@ class MatchDatabase:
                     "boss_name": match.boss_name,
                     "secret_boss_name": match.secret_boss_name,
                     "skland_total_gold_spent": match.skland_total_gold_spent,
+                    "total_gold_spent": match.total_gold_spent,
                     "kill_count": match.kill_count,
                     "result": match.result,
                     "final_round": match.final_round,
@@ -799,9 +810,9 @@ class MatchDatabase:
         dur_vals = [m.duration_sec for m in filtered if m.duration_sec > 0]
         rnd_vals = [m.final_round for m in filtered if m.final_round > 0]
         gold_vals = [
-            m.skland_total_gold_spent
+            m.total_gold_spent
             for m in filtered
-            if m.skland_total_gold_spent is not None
+            if m.total_gold_spent is not None
         ]
         kill_vals = [m.kill_count for m in filtered if m.kill_count is not None]
 
@@ -861,8 +872,8 @@ class MatchDatabase:
                 dbk["losses"] += 1
             if m.final_round > 0:
                 dbk["rounds"].append(m.final_round)
-            if m.skland_total_gold_spent is not None:
-                dbk["golds"].append(m.skland_total_gold_spent)
+            if m.total_gold_spent is not None:
+                dbk["golds"].append(m.total_gold_spent)
             if m.kill_count is not None:
                 dbk["kills"].append(m.kill_count)
 
@@ -888,8 +899,8 @@ class MatchDatabase:
                 sbk["wins"] += 1
             elif is_loss:
                 sbk["losses"] += 1
-            if m.skland_total_gold_spent is not None:
-                sbk["golds"].append(m.skland_total_gold_spent)
+            if m.total_gold_spent is not None:
+                sbk["golds"].append(m.total_gold_spent)
             if m.kill_count is not None:
                 sbk["kills"].append(m.kill_count)
             if m.duration_sec > 0:
@@ -1211,7 +1222,9 @@ class MatchDatabase:
                 "final_round": m.final_round,
                 "kill_count": m.kill_count,
                 "skland_total_gold_spent": m.skland_total_gold_spent,
+                "total_gold_spent": m.total_gold_spent,
                 "skland_synced": bool(m.skland_synced),
+                "capture_final_covenants": m.capture_final_covenants,
                 "primary_covenant": m.primary_covenant,
                 "primary_stack": int((m.final_covenants or {}).get(m.primary_covenant, 0))
                 if m.primary_covenant
@@ -1223,10 +1236,10 @@ class MatchDatabase:
             for m in recent_slice
         ]
 
-        # All Skland-synced matches with final covenant stacks (oldest -> newest)
+        # Matches with settlement covenant stacks (oldest -> newest)
         covenant_trend: list[dict[str, Any]] = []
         for m in reversed(filtered):
-            if not m.skland_synced:
+            if not (m.skland_synced or m.capture_final_covenants):
                 continue
             covs = _clean_final_covenants(m)
             if not covs:
@@ -1243,6 +1256,7 @@ class MatchDatabase:
                     "final_round": m.final_round,
                     "kill_count": m.kill_count,
                     "skland_total_gold_spent": m.skland_total_gold_spent,
+                    "total_gold_spent": m.total_gold_spent,
                     "title_id": m.title_id,
                     "final_covenants": covs,
                 }

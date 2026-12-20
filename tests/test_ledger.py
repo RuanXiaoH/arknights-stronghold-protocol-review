@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_catalog_uses_current_squad_only():
-    battle = SimpleNamespace(stage_id="act3autochess_m11", squad={}, economy={
+    battle = SimpleNamespace(stage_id="act3autochess_m11", squad={}, settlement=None, economy={
         1: dict(shelves=[], actions=[dict(code=n) for n in (0, 294, 306, 319, 419, 999)])
     })
     assert catalog_for(battle)["products"] == {319: "坚守盾牌", 419: "精锐乌萨斯呼吸器"}

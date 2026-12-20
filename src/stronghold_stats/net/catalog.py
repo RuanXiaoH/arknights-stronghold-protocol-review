@@ -8,8 +8,10 @@ def catalog_for(battle):
     products = {}
     codes = {g["code"] for r in battle.economy.values() for s in r["shelves"] for g in s["goods"]}
     codes.update(a["code"] for r in battle.economy.values() for a in r["actions"] if a.get("code") is not None)
-    for r in battle.economy.values():
-        formation = r.get("lineup") or {}
+    formations = [r.get("lineup") or {} for r in battle.economy.values()]
+    if battle.settlement is not None:
+        formations.append(battle.settlement["lineup"])
+    for formation in formations:
         for unit in formation.get("board", []) + formation.get("bench", []):
             codes.add(unit["code"])
             codes.update(unit["equipment"])
