@@ -464,6 +464,8 @@
     const capturedRound = current?.round ?? match.final_round;
     const battleSquad = squadFromCapture(match, capturedRound);
     const useBattle = battleSquad.length > 0 && (current || !match.capture_final_squad);
+    // An earlier boss round shows the lineup it was fought with, so the title names that round.
+    const earlier = useBattle && current && current !== rounds[rounds.length - 1];
     const finalSquad = match.final_squad || [];
     const squad = useBattle ? battleSquad : finalSquad.length ? finalSquad : squadFromCapture(match);
     const roundCovs = useBattle && current && match.network?.rows
@@ -509,9 +511,7 @@
       share != null
         ? `<span class="tag tag-share" title="本方 ${Math.round(current.own).toLocaleString()} / 全队 ${Math.round(teamTotal).toLocaleString()}">本方伤害占全队 <b>${(share * 100).toFixed(1)}%</b></span>`
         : "",
-      useBattle ? `<span class="tag">抓包 · R${capturedRound} 开战阵容</span>`
-        : match.capture_final_squad ? '<span class="tag">抓包 · 结算阵容</span>'
-        : !finalSquad.length && squad.length ? '<span class="tag">最近一次开战阵容</span>' : "",
+      !useBattle && !finalSquad.length && squad.length ? '<span class="tag">最近一次开战阵容</span>' : "",
       totalDmg > 0
         ? `<span class="tag ok">${current ? `第 ${current.round} 回合伤害` : "Boss 总伤害"} ${Math.round(totalDmg).toLocaleString()}</span>`
         : "",
@@ -625,7 +625,7 @@
 
     sec.innerHTML = `
       <div class="card-head">
-        <div class="card-title-group"><h2>${earlier.length ? `第 ${current.round} 回合阵容` : "最终阵容"}</h2></div>
+        <div class="card-title-group"><h2>${earlier ? `第 ${current.round} 回合阵容` : "最终阵容"}</h2></div>
         <div class="squad-head-tags">${headTags}</div>
       </div>
       ${squadHtml}
