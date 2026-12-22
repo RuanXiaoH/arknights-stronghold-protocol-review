@@ -50,7 +50,7 @@ def test_selected_skland_role_is_used_for_manual_and_after_match_sync(tmp_path, 
         if path.endswith("/history-log"):
             role_key = kwargs["extra_headers"]["sk-game-role"]
             history_roles.append(role_key)
-            if reject_b_history and role_key == "2_2002_0":
+            if reject_b_history and role_key == "1_2002_0":
                 raise SklandRoleNotFoundError("未查询到游戏角色", http_status=403, code=10001)
             return {"records": []}
         if path.endswith("/garrison/info"):
@@ -97,7 +97,7 @@ def test_selected_skland_role_is_used_for_manual_and_after_match_sync(tmp_path, 
     monkeypatch.setattr(mod, "time", SimpleNamespace(sleep=switch_during_settlement))
     mod._sync_after_match(local_match, db, auth_file=api.auth_file, cache_file=api.cache_file, wait_sec=1)
     assert api.get_career()["player_name"] == "官服博士"
-    assert history_roles == ["2_2002_0", "1_1001_0"]
+    assert history_roles == ["1_2002_0", "1_1001_0"]
     assert career_uids == ["2002", "1001"]
 
     assert api.save_skland_credentials("", "2002", "2")["ok"]
@@ -117,12 +117,12 @@ def test_selected_skland_role_is_used_for_manual_and_after_match_sync(tmp_path, 
     BackgroundRecorder(api)._sync_skland_later()
     assert completed.wait(5)
     assert auto_result["ok"]
-    assert history_roles == ["2_2002_0", "1_1001_0", "2_2002_0"]
+    assert history_roles == ["1_2002_0", "1_1001_0", "1_2002_0"]
     assert career_uids == ["2002", "1001", "2002"]
 
     bindings.remove(bilibili)
     assert not sync_skland()["ok"]
-    assert history_roles == ["2_2002_0", "1_1001_0", "2_2002_0"]
+    assert history_roles == ["1_2002_0", "1_1001_0", "1_2002_0"]
 
 
 def test_kill_audit_collector_summary_and_joint_defense():

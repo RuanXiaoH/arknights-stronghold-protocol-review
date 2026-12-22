@@ -22,6 +22,7 @@ DEFAULT_BUILD = "200200057"
 DEFAULT_VNAME = "1.21.0"
 DEFAULT_PLATFORM = "1"
 DEFAULT_LANGUAGE = "zh-hans-CN"
+ARKNIGHTS_GAME_ID = 1
 DEFAULT_USER_AGENT = (
     f"Skland/{DEFAULT_API_VERSION} (com.hypergryph.skland; build:{DEFAULT_BUILD}; Android; )"
 )
@@ -404,8 +405,8 @@ class SklandClient:
 
     def _role_headers(self) -> dict[str, str]:
         uid = self.ensure_uid()
-        channel = self.channel_master_id or "1"
-        return {"sk-game-role": f"{channel}_{uid}_0"}
+        # The first field is the game ID (1 = Arknights), not the server channel.
+        return {"sk-game-role": f"{ARKNIGHTS_GAME_ID}_{uid}_0"}
 
     def get_garrison_resource(
         self,
