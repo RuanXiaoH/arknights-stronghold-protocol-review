@@ -547,3 +547,44 @@ def test_untrustworthy_capture_is_not_written(tmp_path, monkeypatch):
     ids = review.import_capture(db, tmp_path / "x.pcap", problems)
     assert len(ids) == 1 and len(problems) == 2
     assert len(db.list_matches(include_demo=False)) == 1
+
+
+def test_rejoined_match_is_saved_once(tmp_path, monkeypatch):
+    import struct
+    from stronghold_stats.net import review
+    from stronghold_stats.net.framing import Frame
+    from stronghold_stats.net.match import summarize_connections
+
+    def text(value):
+        return struct.pack("!H", len(value)) + value.encode()
+
+    def scene(state, number):
+        return struct.pack("!bBBq", 0, state, number, 0) + bytes(22)
+
+    def connection(start, seed, first_round, last_round):
+        player = text("account") + b"\x01" + bytes(4) + text("me") + bytes(10 + 5 + 2 + 1 + 2 + 2)
+        opening = (text("mode_multi_abyss") + text("act3autochess_m11") + bytes(4)
+                   + struct.pack("!iBHH", seed, 1, 0, 1) + player + scene(3, first_round) + bytes(2))
+        frames = [Frame("down", 300, opening, start)]
+        for n in range(first_round, last_round + 1):
+            finish = struct.pack("!BBHH", n, 0, 0, 0)
+            frames += [Frame("down", 302, scene(5, n), start + n), Frame("up", 311, finish, start + n + 0.5)]
+        return frames
+
+    first, rejoin = connection(1000.0, 7, 1, 10), connection(2000.0, 7, 10, 15)
+    other = connection(5000.0, 8, 1, 3)
+    unknown = [connection(t, 0, 1, 2) for t in (8000.0, 9000.0)]  # no seed: cannot tell, keep apart
+    matches = summarize_connections([rejoin, other, first, *unknown])
+    assert [(m.started_at, sorted(m.rounds), m.rejoined_at) for m in matches[:2]] == [
+        (1000.0, list(range(1, 16)), [2000.0]), (5000.0, [1, 2, 3], []),
+    ]
+    assert len(matches) == 4
+
+    # Importing again replaces the halves an earlier version saved separately.
+    db = MatchDatabase(tmp_path / "stats.db", tmp_path / "snapshots")
+    db.init_db()
+    for flows, count in (([first], 1), ([rejoin], 2), ([first, rejoin], 1)):
+        monkeypatch.setattr(review, "battles", lambda path: summarize_connections(flows))
+        ids = review.import_capture(db, tmp_path / "x.pcap")
+        assert len(db.list_matches(include_demo=False)) == count
+    assert [r["number"] for r in db.network_report(ids[0])["rows"]] == list(range(1, 16))

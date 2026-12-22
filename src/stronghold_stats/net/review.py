@@ -9,7 +9,7 @@ from ..models import MatchRecord
 from .assembler import FrameAssembler
 from .catalog import catalog_for
 from .damage import damage_report, damage_stats
-from .match import BOSS_ROUNDS, BOUNTY_MESSAGES, is_battle_connection, summarize
+from .match import BOSS_ROUNDS, BOUNTY_MESSAGES, summarize_connections
 from .messages import DECODERS, FULL_STATE, WireError, decode
 from .ledger import SHOP_MESSAGES
 from .replay import iter_capture, sidecar_path
@@ -67,8 +67,7 @@ def battles(path: Path):
             if key in DECODERS or key in SHOP_MESSAGES or key in BOUNTY_MESSAGES:
                 client = segment.src if direction == "up" else segment.dst
                 flows[client, item.server].append(f)
-    return sorted((summarize(flow) for flow in flows.values() if is_battle_connection(flow)),
-                  key=lambda m: m.started_at)
+    return summarize_connections(flows.values())
 
 
 def recording_offset(path):
@@ -147,5 +146,10 @@ def import_capture(db, path: Path, problems: list[str] | None = None):
         if battle.settlement is not None and uid not in battle.left_round:
             report["settlement"] = battle.settlement
         db.save_network_report(match, report)
+        # Earlier versions saved each connection of a rejoined match as its own match.
+        for started_at in battle.rejoined_at:
+            stale = db.get_match(f"net_{round(started_at * 1000000)}")
+            if stale and stale.match_id != match_id and not stale.skland_synced:
+                db.delete_match(stale.match_id)
         ids.append(match_id)
     return ids

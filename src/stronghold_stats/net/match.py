@@ -117,6 +117,7 @@ class MatchSummary:
     frames_ok: int = 0  # battle frames that decoded cleanly
     started_at: float = 0.0
     ended_at: float = 0.0
+    rejoined_at: list[float] = field(default_factory=list)  # starts of later connections of this match
     economy: dict = field(default_factory=dict)
     squad: dict[str, str] = field(default_factory=dict)
     boss_damage: dict[int, BossDamage] = field(default_factory=dict)
@@ -375,7 +376,12 @@ class MatchBuilder:
         s.nicknames = {uid: p.nickname for uid, p in msg.players.items()}
         if msg.self_uid in msg.players:
             s.squad.update(msg.players[msg.self_uid].squad)
+        known = msg.scene.round in self.ledger.rounds
         self._scene(msg.scene)
+        # Rejoined after this round's shop opened: its opening balance was never seen.
+        row = self.ledger.rounds.get(msg.scene.round)
+        if row and not known and msg.scene.round > 1:
+            row["partial"] = True
 
     def _scene(self, scene: Scene) -> None:
         s = self.summary
@@ -445,6 +451,34 @@ def summarize(frames: Iterable[Frame]) -> MatchSummary:
     return builder.finish()
 
 
+def match_fingerprint(frames: Iterable[Frame]) -> tuple | None:
+    """Identify the match a connection belongs to; a rejoin repeats it on a new connection."""
+    for frame in frames:
+        if frame.direction == "down" and frame.message_id == FULL_STATE:
+            try:
+                msg = decode("down", FULL_STATE, frame.body)
+            except WireError:
+                continue
+            if not msg.stage_id or not msg.stage_seed or not msg.players:
+                return None
+            roster = tuple(sorted((uid, p.account, p.nickname) for uid, p in msg.players.items()))
+            return msg.mode_id, msg.stage_id, msg.stage_seed, msg.self_uid, roster
+    return None
+
+
+def summarize_connections(flows: Iterable[list[Frame]]) -> list[MatchSummary]:
+    """One summary per match: connections of a match that was rejoined are read as one."""
+    matches: dict[object, list[list[Frame]]] = {}
+    for flow in sorted((f for f in flows if is_battle_connection(f)), key=lambda f: f[0].time):
+        matches.setdefault(match_fingerprint(flow) or object(), []).append(flow)
+    result = []
+    for parts in matches.values():
+        summary = summarize(frame for part in parts for frame in part)
+        summary.rejoined_at = [summarize(part).started_at for part in parts[1:]]
+        result.append(summary)
+    return sorted(result, key=lambda m: m.started_at)
+
+
 def is_battle_connection(frames: Iterable[Frame]) -> bool:
     """A battle connection starts with (or contains) a decodable 300 full state."""
     for frame in frames:
@@ -468,5 +502,7 @@ __all__ = [
     "RoundStats",
     "SeatRound",
     "is_battle_connection",
+    "match_fingerprint",
     "summarize",
+    "summarize_connections",
 ]
