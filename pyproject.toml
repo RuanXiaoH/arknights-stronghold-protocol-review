@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stronghold-stats"
-version = "0.1.2"
+version = "0.1.3"
 description = "Arknights Stronghold Protocol (卫戍协议) post-match statistics and review tool"
 readme = "README.md"
 requires-python = ">=3.11"
